@@ -1,0 +1,258 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { redirect } from "next/navigation";
+import { and, count, desc, eq, gte } from "drizzle-orm";
+import {
+  ArrowRight,
+  ClipboardList,
+  IndianRupee,
+  QrCode,
+  UtensilsCrossed,
+} from "lucide-react";
+import { db } from "@/lib/db";
+import { menuItems, orders, restaurantTables } from "@/lib/db/schema";
+import { getOwnerRestaurant, requireUser } from "@/lib/session";
+import { formatMoney } from "@/lib/money";
+import { isOrderStatus, type OrderStatus } from "@/lib/order-status";
+import { OrderStatusBadge } from "@/components/order-status-badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+
+export const metadata: Metadata = { title: "Overview" };
+
+export default async function DashboardPage() {
+  const user = await requireUser();
+  const restaurant = await getOwnerRestaurant(user.id);
+  if (!restaurant) redirect("/dashboard/setup");
+
+  const startOfDay = new Date();
+  startOfDay.setHours(0, 0, 0, 0);
+
+  const [todayOrders, itemCount, tableCount] = await Promise.all([
+    db.query.orders.findMany({
+      where: and(
+        eq(orders.restaurantId, restaurant.id),
+        gte(orders.createdAt, startOfDay),
+      ),
+      orderBy: [desc(orders.createdAt)],
+      with: { items: true },
+    }),
+    db
+      .select({ value: count() })
+      .from(menuItems)
+      .where(eq(menuItems.restaurantId, restaurant.id)),
+    db
+      .select({ value: count() })
+      .from(restaurantTables)
+      .where(eq(restaurantTables.restaurantId, restaurant.id)),
+  ]);
+
+  const activeOrders = todayOrders.filter(
+    (order) => order.status !== "cancelled" && order.status !== "completed",
+  );
+  const revenue = todayOrders
+    .filter((order) => order.status !== "cancelled")
+    .reduce((sum, order) => sum + order.total, 0);
+  const totalItems = Number(itemCount[0]?.value ?? 0);
+  const totalTables = Number(tableCount[0]?.value ?? 0);
+
+  const stats = [
+    {
+      label: "Orders today",
+      value: String(todayOrders.length),
+      icon: ClipboardList,
+    },
+    {
+      label: "Revenue today",
+      value: formatMoney(revenue, restaurant.currency),
+      icon: IndianRupee,
+    },
+    {
+      label: "Open orders",
+      value: String(activeOrders.length),
+      icon: UtensilsCrossed,
+    },
+    {
+      label: "Tables",
+      value: String(totalTables),
+      icon: QrCode,
+    },
+  ];
+
+  const recent = todayOrders.slice(0, 6);
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+        <div>
+          <h1 className="font-display text-2xl tracking-tight sm:text-3xl">
+            Good to see you, {user.name.split(" ")[0]}.
+          </h1>
+          <p className="mt-1 text-sm text-muted-foreground">
+            {new Intl.DateTimeFormat("en-IN", {
+              weekday: "long",
+              day: "numeric",
+              month: "long",
+            }).format(new Date())}
+          </p>
+        </div>
+        <Button asChild className="bg-brand text-brand-foreground hover:bg-brand/90">
+          <Link href="/dashboard/orders">
+            Open live board <ArrowRight className="size-4" aria-hidden />
+          </Link>
+        </Button>
+      </div>
+
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        {stats.map((stat) => (
+          <Card key={stat.label} className="gap-0 py-4">
+            <CardContent className="px-4">
+              <div className="flex items-center justify-between">
+                <p className="text-sm text-muted-foreground">{stat.label}</p>
+                <stat.icon className="size-4 text-muted-foreground" aria-hidden />
+              </div>
+              <p className="mt-2 text-2xl font-semibold tabular-nums">{stat.value}</p>
+            </CardContent>
+          </Card>
+        ))}
+      </div>
+
+      <div className="grid gap-6 lg:grid-cols-[1.4fr_1fr]">
+        <Card className="gap-0 py-0">
+          <CardHeader className="flex flex-row items-center justify-between border-b px-5 py-4">
+            <CardTitle className="text-base">Today&apos;s orders</CardTitle>
+            <Button asChild variant="ghost" size="sm">
+              <Link href="/dashboard/orders">View all</Link>
+            </Button>
+          </CardHeader>
+          <CardContent className="px-0 py-0">
+            {recent.length === 0 ? (
+              <div className="px-5 py-12 text-center">
+                <p className="font-medium">No orders yet today.</p>
+                <p className="mx-auto mt-1 max-w-xs text-sm text-muted-foreground">
+                  Share your menu link or print a table QR code so guests can start
+                  ordering.
+                </p>
+                <Button asChild variant="outline" size="sm" className="mt-4">
+                  <Link href="/dashboard/tables">Get table QR codes</Link>
+                </Button>
+              </div>
+            ) : (
+              <ul className="divide-y">
+                {recent.map((order) => {
+                  const status: OrderStatus = isOrderStatus(order.status)
+                    ? order.status
+                    : "pending";
+                  return (
+                    <li
+                      key={order.id}
+                      className="flex items-center gap-3 px-5 py-3.5"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-sm font-medium">
+                          {order.tableLabel}
+                          <span className="ml-2 font-normal text-muted-foreground">
+                            #{order.id.slice(0, 5).toUpperCase()}
+                          </span>
+                        </p>
+                        <p className="mt-0.5 truncate text-xs text-muted-foreground">
+                          {order.items
+                            .map((item) => `${item.quantity}× ${item.name}`)
+                            .join(", ")}
+                        </p>
+                      </div>
+                      <div className="text-right">
+                        <p className="text-sm font-medium tabular-nums">
+                          {formatMoney(order.total, restaurant.currency)}
+                        </p>
+                        <p className="mt-0.5 text-xs text-muted-foreground tabular-nums">
+                          {new Intl.DateTimeFormat("en-IN", {
+                            hour: "2-digit",
+                            minute: "2-digit",
+                          }).format(order.createdAt)}
+                        </p>
+                      </div>
+                      <OrderStatusBadge status={status} />
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </CardContent>
+        </Card>
+
+        <Card className="gap-0 py-0">
+          <CardHeader className="border-b px-5 py-4">
+            <CardTitle className="text-base">Set up</CardTitle>
+          </CardHeader>
+          <CardContent className="px-5 py-4">
+            <ul className="space-y-3 text-sm">
+              <li className="flex items-start gap-3">
+                <span
+                  className={
+                    totalItems > 0
+                      ? "mt-1 size-2 rounded-full bg-emerald-500"
+                      : "mt-1 size-2 rounded-full border border-muted-foreground"
+                  }
+                />
+                <div className="flex-1">
+                  <p className="font-medium">Add your dishes</p>
+                  <p className="text-muted-foreground">
+                    {totalItems > 0
+                      ? `${totalItems} ${totalItems === 1 ? "dish" : "dishes"} on the menu.`
+                      : "Your menu is empty right now."}
+                  </p>
+                  <Link
+                    href="/dashboard/menu"
+                    className="mt-1 inline-block text-sm font-medium text-brand underline-offset-4 hover:underline"
+                  >
+                    {totalItems > 0 ? "Edit menu" : "Add a dish"}
+                  </Link>
+                </div>
+              </li>
+              <li className="flex items-start gap-3">
+                <span
+                  className={
+                    totalTables > 0
+                      ? "mt-1 size-2 rounded-full bg-emerald-500"
+                      : "mt-1 size-2 rounded-full border border-muted-foreground"
+                  }
+                />
+                <div className="flex-1">
+                  <p className="font-medium">Print table QR codes</p>
+                  <p className="text-muted-foreground">
+                    {totalTables > 0
+                      ? `${totalTables} ${totalTables === 1 ? "table" : "tables"} ready.`
+                      : "No tables added yet."}
+                  </p>
+                  <Link
+                    href="/dashboard/tables"
+                    className="mt-1 inline-block text-sm font-medium text-brand underline-offset-4 hover:underline"
+                  >
+                    Manage tables
+                  </Link>
+                </div>
+              </li>
+              <li className="flex items-start gap-3">
+                <span className="mt-1 size-2 rounded-full bg-emerald-500" />
+                <div className="flex-1">
+                  <p className="font-medium">Your menu link</p>
+                  <p className="break-all text-muted-foreground">
+                    /r/{restaurant.slug}
+                  </p>
+                  <Link
+                    href={`/r/${restaurant.slug}`}
+                    target="_blank"
+                    className="mt-1 inline-block text-sm font-medium text-brand underline-offset-4 hover:underline"
+                  >
+                    Open public menu
+                  </Link>
+                </div>
+              </li>
+            </ul>
+          </CardContent>
+        </Card>
+      </div>
+    </div>
+  );
+}

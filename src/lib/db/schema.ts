@@ -1,0 +1,237 @@
+import { relations } from "drizzle-orm";
+import {
+  boolean,
+  index,
+  integer,
+  pgTable,
+  text,
+  timestamp,
+  uniqueIndex,
+} from "drizzle-orm/pg-core";
+import { user } from "./auth-schema";
+
+const id = () =>
+  text("id")
+    .primaryKey()
+    .$defaultFn(() => crypto.randomUUID());
+
+export const restaurants = pgTable(
+  "restaurants",
+  {
+    id: id(),
+    ownerId: text("owner_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    slug: text("slug").notNull(),
+    tagline: text("tagline"),
+    description: text("description"),
+    logoUrl: text("logo_url"),
+    coverUrl: text("cover_url"),
+    address: text("address"),
+    phone: text("phone"),
+    currency: text("currency").notNull().default("INR"),
+    taxPercent: integer("tax_percent").notNull().default(0),
+    isActive: boolean("is_active").notNull().default(true),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at")
+      .defaultNow()
+      .$onUpdate(() => new Date())
+      .notNull(),
+  },
+  (table) => [
+    uniqueIndex("restaurants_slug_idx").on(table.slug),
+    index("restaurants_ownerId_idx").on(table.ownerId),
+  ],
+);
+
+export const menuCategories = pgTable(
+  "menu_categories",
+  {
+    id: id(),
+    restaurantId: text("restaurant_id")
+      .notNull()
+      .references(() => restaurants.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    sortOrder: integer("sort_order").notNull().default(0),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (table) => [index("menu_categories_restaurantId_idx").on(table.restaurantId)],
+);
+
+export const menuItems = pgTable(
+  "menu_items",
+  {
+    id: id(),
+    restaurantId: text("restaurant_id")
+      .notNull()
+      .references(() => restaurants.id, { onDelete: "cascade" }),
+    categoryId: text("category_id")
+      .notNull()
+      .references(() => menuCategories.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    description: text("description"),
+    price: integer("price").notNull(),
+    imageUrl: text("image_url"),
+    isAvailable: boolean("is_available").notNull().default(true),
+    isVeg: boolean("is_veg").notNull().default(true),
+    isSpicy: boolean("is_spicy").notNull().default(false),
+    sortOrder: integer("sort_order").notNull().default(0),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at")
+      .defaultNow()
+      .$onUpdate(() => new Date())
+      .notNull(),
+  },
+  (table) => [
+    index("menu_items_restaurantId_idx").on(table.restaurantId),
+    index("menu_items_categoryId_idx").on(table.categoryId),
+  ],
+);
+
+export const restaurantTables = pgTable(
+  "restaurant_tables",
+  {
+    id: id(),
+    restaurantId: text("restaurant_id")
+      .notNull()
+      .references(() => restaurants.id, { onDelete: "cascade" }),
+    label: text("label").notNull(),
+    code: text("code").notNull(),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex("restaurant_tables_code_idx").on(
+      table.restaurantId,
+      table.code,
+    ),
+    index("restaurant_tables_restaurantId_idx").on(table.restaurantId),
+  ],
+);
+
+export const orders = pgTable(
+  "orders",
+  {
+    id: id(),
+    restaurantId: text("restaurant_id")
+      .notNull()
+      .references(() => restaurants.id, { onDelete: "cascade" }),
+    tableId: text("table_id").references(() => restaurantTables.id, {
+      onDelete: "set null",
+    }),
+    tableLabel: text("table_label").notNull(),
+    customerName: text("customer_name"),
+    note: text("note"),
+    status: text("status").notNull().default("pending"),
+    subtotal: integer("subtotal").notNull(),
+    tax: integer("tax").notNull().default(0),
+    total: integer("total").notNull(),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at")
+      .defaultNow()
+      .$onUpdate(() => new Date())
+      .notNull(),
+  },
+  (table) => [
+    index("orders_restaurantId_idx").on(table.restaurantId),
+    index("orders_createdAt_idx").on(table.createdAt),
+  ],
+);
+
+export const orderItems = pgTable(
+  "order_items",
+  {
+    id: id(),
+    orderId: text("order_id")
+      .notNull()
+      .references(() => orders.id, { onDelete: "cascade" }),
+    menuItemId: text("menu_item_id").references(() => menuItems.id, {
+      onDelete: "set null",
+    }),
+    name: text("name").notNull(),
+    price: integer("price").notNull(),
+    quantity: integer("quantity").notNull(),
+    note: text("note"),
+  },
+  (table) => [index("order_items_orderId_idx").on(table.orderId)],
+);
+
+export const restaurantsRelations = relations(restaurants, ({ one, many }) => ({
+  owner: one(user, {
+    fields: [restaurants.ownerId],
+    references: [user.id],
+  }),
+  categories: many(menuCategories),
+  items: many(menuItems),
+  tables: many(restaurantTables),
+  orders: many(orders),
+}));
+
+export const menuCategoriesRelations = relations(
+  menuCategories,
+  ({ one, many }) => ({
+    restaurant: one(restaurants, {
+      fields: [menuCategories.restaurantId],
+      references: [restaurants.id],
+    }),
+    items: many(menuItems),
+  }),
+);
+
+export const menuItemsRelations = relations(menuItems, ({ one }) => ({
+  restaurant: one(restaurants, {
+    fields: [menuItems.restaurantId],
+    references: [restaurants.id],
+  }),
+  category: one(menuCategories, {
+    fields: [menuItems.categoryId],
+    references: [menuCategories.id],
+  }),
+}));
+
+export const restaurantTablesRelations = relations(
+  restaurantTables,
+  ({ one, many }) => ({
+    restaurant: one(restaurants, {
+      fields: [restaurantTables.restaurantId],
+      references: [restaurants.id],
+    }),
+    orders: many(orders),
+  }),
+);
+
+export const ordersRelations = relations(orders, ({ one, many }) => ({
+  restaurant: one(restaurants, {
+    fields: [orders.restaurantId],
+    references: [restaurants.id],
+  }),
+  table: one(restaurantTables, {
+    fields: [orders.tableId],
+    references: [restaurantTables.id],
+  }),
+  items: many(orderItems),
+}));
+
+export const orderItemsRelations = relations(orderItems, ({ one }) => ({
+  order: one(orders, {
+    fields: [orderItems.orderId],
+    references: [orders.id],
+  }),
+  menuItem: one(menuItems, {
+    fields: [orderItems.menuItemId],
+    references: [menuItems.id],
+  }),
+}));
+
+export type Restaurant = typeof restaurants.$inferSelect;
+export type NewRestaurant = typeof restaurants.$inferInsert;
+export type MenuCategory = typeof menuCategories.$inferSelect;
+export type NewMenuCategory = typeof menuCategories.$inferInsert;
+export type MenuItem = typeof menuItems.$inferSelect;
+export type NewMenuItem = typeof menuItems.$inferInsert;
+export type RestaurantTable = typeof restaurantTables.$inferSelect;
+export type NewRestaurantTable = typeof restaurantTables.$inferInsert;
+export type Order = typeof orders.$inferSelect;
+export type NewOrder = typeof orders.$inferInsert;
+export type OrderItem = typeof orderItems.$inferSelect;
+export type NewOrderItem = typeof orderItems.$inferInsert;

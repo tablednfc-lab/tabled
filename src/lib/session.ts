@@ -1,0 +1,34 @@
+import "server-only";
+import { headers } from "next/headers";
+import { redirect } from "next/navigation";
+import { eq } from "drizzle-orm";
+import { auth } from "./auth";
+import { db } from "./db";
+import { restaurants, type Restaurant } from "./db/schema";
+
+export async function getSession() {
+  return auth.api.getSession({ headers: await headers() });
+}
+
+export async function requireUser(redirectTo = "/dashboard") {
+  const session = await getSession();
+  if (!session) {
+    redirect(`/auth/sign-in?redirectTo=${encodeURIComponent(redirectTo)}`);
+  }
+  return session.user;
+}
+
+export async function getOwnerRestaurant(
+  userId: string,
+): Promise<Restaurant | undefined> {
+  return db.query.restaurants.findFirst({
+    where: eq(restaurants.ownerId, userId),
+  });
+}
+
+export async function requireRestaurant() {
+  const user = await requireUser();
+  const restaurant = await getOwnerRestaurant(user.id);
+  if (!restaurant) redirect("/dashboard/setup");
+  return { user, restaurant };
+}

@@ -1,0 +1,166 @@
+"use client";
+
+import { useState } from "react";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import {
+  ArrowUpRight,
+  ClipboardList,
+  LayoutDashboard,
+  Menu as MenuIcon,
+  QrCode,
+  Settings,
+  UtensilsCrossed,
+} from "lucide-react";
+import { Logo } from "@/components/logo";
+import { UserMenu } from "@/components/user-menu";
+import { Button } from "@/components/ui/button";
+import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
+import { cn } from "@/lib/utils";
+
+const NAV = [
+  { href: "/dashboard", label: "Overview", icon: LayoutDashboard },
+  { href: "/dashboard/orders", label: "Live orders", icon: ClipboardList },
+  { href: "/dashboard/menu", label: "Menu", icon: UtensilsCrossed },
+  { href: "/dashboard/tables", label: "Tables & QR", icon: QrCode },
+  { href: "/dashboard/settings", label: "Settings", icon: Settings },
+];
+
+function NavLinks({ onNavigate }: { onNavigate?: () => void }) {
+  const pathname = usePathname();
+  return (
+    <nav className="flex flex-col gap-1">
+      {NAV.map((item) => {
+        const active =
+          item.href === "/dashboard"
+            ? pathname === "/dashboard"
+            : pathname.startsWith(item.href);
+        return (
+          <Link
+            key={item.href}
+            href={item.href}
+            onClick={onNavigate}
+            className={cn(
+              "flex items-center gap-3 rounded-lg px-3 py-2 text-sm transition-colors",
+              active
+                ? "bg-secondary font-medium text-foreground"
+                : "text-muted-foreground hover:bg-secondary/60 hover:text-foreground",
+            )}
+          >
+            <item.icon className="size-4" aria-hidden />
+            {item.label}
+          </Link>
+        );
+      })}
+    </nav>
+  );
+}
+
+export function DashboardShell({
+  restaurant,
+  children,
+}: {
+  restaurant: { name: string; slug: string; logoUrl: string | null };
+  children: React.ReactNode;
+}) {
+  const [mobileOpen, setMobileOpen] = useState(false);
+
+  return (
+    <div className="min-h-svh bg-muted/20">
+      <aside className="fixed inset-y-0 left-0 hidden w-60 flex-col border-r bg-background lg:flex">
+        <div className="flex h-16 items-center px-5">
+          <Logo />
+        </div>
+        <div className="mx-3 rounded-xl border bg-card p-3">
+          <div className="flex items-center gap-2.5">
+            <span className="flex size-9 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-brand-muted text-brand">
+              {restaurant.logoUrl ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={restaurant.logoUrl} alt="" className="size-full object-cover" />
+              ) : (
+                <UtensilsCrossed className="size-4" aria-hidden />
+              )}
+            </span>
+            <div className="min-w-0">
+              <p className="truncate text-sm font-medium">{restaurant.name}</p>
+              <Link
+                href={`/r/${restaurant.slug}`}
+                target="_blank"
+                className="block truncate text-xs text-muted-foreground hover:text-foreground"
+              >
+                /r/{restaurant.slug}
+              </Link>
+            </div>
+          </div>
+        </div>
+        <div className="flex-1 overflow-y-auto px-3 py-4">
+          <NavLinks />
+        </div>
+        <div className="border-t p-3">
+          <Button asChild variant="outline" className="w-full justify-between">
+            <Link href={`/r/${restaurant.slug}`} target="_blank">
+              View public menu
+              <ArrowUpRight className="size-4" aria-hidden />
+            </Link>
+          </Button>
+        </div>
+      </aside>
+
+      <div className="lg:pl-60">
+        <header className="sticky top-0 z-30 flex h-16 items-center justify-between gap-3 border-b bg-background/90 px-4 backdrop-blur sm:px-6">
+          <div className="flex items-center gap-3">
+            <Button
+              variant="ghost"
+              size="icon"
+              className="lg:hidden"
+              aria-label="Open navigation"
+              onClick={() => setMobileOpen(true)}
+            >
+              <MenuIcon className="size-5" aria-hidden />
+            </Button>
+            <div className="lg:hidden">
+              <Logo compact />
+            </div>
+            <p className="hidden text-sm text-muted-foreground lg:block">
+              {restaurant.name}
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            <Button asChild variant="ghost" size="sm" className="hidden sm:inline-flex">
+              <Link href={`/r/${restaurant.slug}`} target="_blank">
+                View menu <ArrowUpRight className="size-3.5" aria-hidden />
+              </Link>
+            </Button>
+            <UserMenu />
+          </div>
+        </header>
+        <main className="mx-auto w-full max-w-6xl px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
+          {children}
+        </main>
+      </div>
+
+      <Sheet open={mobileOpen} onOpenChange={setMobileOpen}>
+        <SheetContent side="left" className="w-72 p-0">
+          <SheetTitle className="sr-only">Dashboard navigation</SheetTitle>
+          <div className="flex h-16 items-center px-5">
+            <Logo />
+          </div>
+          <div className="px-3 pb-2">
+            <p className="px-3 pb-2 text-xs font-medium uppercase tracking-widest text-muted-foreground">
+              {restaurant.name}
+            </p>
+            <NavLinks onNavigate={() => setMobileOpen(false)} />
+          </div>
+          <div className="mt-auto border-t p-3">
+            <Button asChild variant="outline" className="w-full justify-between">
+              <Link href={`/r/${restaurant.slug}`} target="_blank">
+                View public menu
+                <ArrowUpRight className="size-4" aria-hidden />
+              </Link>
+            </Button>
+          </div>
+        </SheetContent>
+      </Sheet>
+    </div>
+  );
+}

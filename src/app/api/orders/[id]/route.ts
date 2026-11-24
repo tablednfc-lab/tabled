@@ -1,0 +1,59 @@
+import { and, eq } from "drizzle-orm";
+import { z } from "zod";
+import { db } from "@/lib/db";
+import { orders } from "@/lib/db/schema";
+import { apiError, requireApiRestaurant, requireApiUser } from "@/lib/api";
+import { isOrderStatus, ORDER_STATUSES } from "@/lib/order-status";
+
+const updateSchema = z.object({
+  status: z.enum(ORDER_STATUSES),
+});
+
+export async function PATCH(
+  request: Request,
+  { params }: { params: Promise<{ id: string }> },
+) {
+  const { user, response } = await requireApiUser();
+  if (!user) return response;
+  const { restaurant, response: restaurantError } = await requireApiRestaurant(user.id);
+  if (!restaurant) return restaurantError;
+
+  const { id } = await params;
+  let body: unknown;
+  try {
+    body = await request.json();
+  } catch {
+    return apiError("Send the new status as JSON.");
+  }
+  const parsed = updateSchema.safeParse(body);
+  if (!parsed.success) {
+    return apiError("That order status is not valid.");
+  }
+
+  try {
+    const [updated] = await db
+      .update(orders)
+      .set({ status: parsed.data.status })
+      .where(
+        and(eq(orders.id, id), eq(orders.restaurantId, restaurant.id)),
+      )
+      .returning();
+    if (!updated) return apiError("Order not found.", 404);
+    return Response.json({
+      order: {
+        id: updated.id,
+        status: isOrderStatus(updated.status) ? updated.status : "pending",
+        tableLabel: updated.tableLabel,
+        customerName: updated.customerName,
+        note: updated.note,
+        subtotal: updated.subtotal,
+        tax: updated.tax,
+        total: updated.total,
+        createdAt: updated.createdAt.toISOString(),
+      },
+    });
+  } catch (error) {
+    console.error("Failed to update order", error);
+    return apiError("We could not update the order. Please try again.", 500);
+  }
+}
