@@ -16,7 +16,12 @@ const nextConfig: NextConfig = {
       },
     ],
   },
-  allowedDevOrigins: ['*'],
+  allowedDevOrigins: [
+    '*.e2b.app',
+    '*.e2b.dev',
+    '*.localhost',
+    '127.0.0.1',
+  ],
   typescript: {
     ignoreBuildErrors: true,
   },
