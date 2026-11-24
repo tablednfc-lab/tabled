@@ -25,9 +25,9 @@ export default async function SignUpPage({
 
   return (
     <AuthShell
-      title="Start free"
+      title="Get started"
       subtitle="Set up your restaurant, add your menu, and share your first table link."
-      footer="Free to set up. No card required."
+      footer="₹499 a month. Cancel anytime."
     >
       <AuthForm mode="sign-up" redirectTo={redirectTo} />
     </AuthShell>

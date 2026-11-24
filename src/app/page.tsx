@@ -54,38 +54,23 @@ const features = [
   },
 ];
 
-const plans = [
-  {
-    name: "Starter",
-    price: "Free",
-    period: "forever",
-    description: "For one restaurant finding its feet.",
-    features: [
-      "One restaurant",
-      "Table QR codes",
-      "Full menu management",
-      "Live order board",
-    ],
-    cta: "Start free",
-    href: "/auth/sign-up",
-    highlight: false,
-  },
-  {
-    name: "Pro",
-    price: "₹1,499",
-    period: "per month",
-    description: "For busy restaurants that order all day.",
-    features: [
-      "Everything in Starter",
-      "Unlimited tables and dishes",
-      "Daily sales overview",
-      "Priority support",
-    ],
-    cta: "Start free",
-    href: "/auth/sign-up",
-    highlight: true,
-  },
-];
+const plan = {
+  name: "Tabled",
+  price: "₹499",
+  period: "per month",
+  description: "One plan, one price. Everything a restaurant needs to take orders at the table.",
+  features: [
+    "One restaurant",
+    "Unlimited tables and dishes",
+    "Table QR codes, ready to print",
+    "Full menu management",
+    "Live order board",
+    "Daily sales overview",
+    "Support when you need it",
+  ],
+  cta: "Start for ₹499",
+  href: "/auth/sign-up",
+};
 
 const menuPreview = [
   {
@@ -143,7 +128,7 @@ export default function Home() {
                   className="h-12 bg-brand px-6 text-brand-foreground hover:bg-brand/90"
                 >
                   <Link href="/auth/sign-up">
-                    Start free <ArrowRight className="size-4" aria-hidden />
+                    Get started <ArrowRight className="size-4" aria-hidden />
                   </Link>
                 </Button>
                 <Button asChild size="lg" variant="outline" className="h-12 px-6">
@@ -151,7 +136,7 @@ export default function Home() {
                 </Button>
               </div>
               <p className="mt-4 text-sm text-muted-foreground">
-                Set up in minutes. No card required.
+                ₹499 a month. Cancel anytime.
               </p>
             </div>
 
@@ -271,63 +256,47 @@ export default function Home() {
         >
           <div className="mx-auto max-w-2xl text-center">
             <h2 className="font-display text-3xl tracking-tight sm:text-4xl">
-              Simple pricing, per restaurant.
+              One simple price, per restaurant.
             </h2>
             <p className="mt-3 text-sm text-muted-foreground">
-              Start free. Upgrade when your tables are busy.
+              ₹499 a month. No free tier, no tiers to compare, no surprises.
             </p>
           </div>
-          <div className="mx-auto mt-12 grid max-w-3xl gap-6 sm:grid-cols-2">
-            {plans.map((plan) => (
-              <div
-                key={plan.name}
-                className={
-                  plan.highlight
-                    ? "relative rounded-2xl border border-brand/40 bg-card p-6 shadow-sm ring-1 ring-brand/10"
-                    : "rounded-2xl border bg-card p-6"
-                }
-              >
-                {plan.highlight && (
-                  <Badge className="absolute right-4 top-4 bg-brand text-brand-foreground hover:bg-brand">
-                    Most popular
-                  </Badge>
-                )}
-                <p className="text-sm font-medium">{plan.name}</p>
-                <div className="mt-3 flex items-baseline gap-1.5">
-                  <span className="font-display text-4xl tracking-tight">
-                    {plan.price}
-                  </span>
-                  <span className="text-sm text-muted-foreground">
-                    / {plan.period}
-                  </span>
-                </div>
-                <p className="mt-2 text-sm text-muted-foreground">
-                  {plan.description}
-                </p>
-                <ul className="mt-6 space-y-3">
-                  {plan.features.map((feature) => (
-                    <li key={feature} className="flex items-start gap-2 text-sm">
-                      <Check
-                        className="mt-0.5 size-4 shrink-0 text-brand"
-                        aria-hidden
-                      />
-                      {feature}
-                    </li>
-                  ))}
-                </ul>
-                <Button
-                  asChild
-                  className={
-                    plan.highlight
-                      ? "mt-8 h-11 w-full bg-brand text-brand-foreground hover:bg-brand/90"
-                      : "mt-8 h-11 w-full"
-                  }
-                  variant={plan.highlight ? "default" : "outline"}
-                >
-                  <Link href={plan.href}>{plan.cta}</Link>
-                </Button>
+          <div className="mx-auto mt-12 max-w-md">
+            <div className="relative rounded-2xl border border-brand/40 bg-card p-6 shadow-sm ring-1 ring-brand/10">
+              <Badge className="absolute right-4 top-4 bg-brand text-brand-foreground hover:bg-brand">
+                All features included
+              </Badge>
+              <p className="text-sm font-medium">{plan.name}</p>
+              <div className="mt-3 flex items-baseline gap-1.5">
+                <span className="font-display text-4xl tracking-tight">
+                  {plan.price}
+                </span>
+                <span className="text-sm text-muted-foreground">
+                  / {plan.period}
+                </span>
               </div>
-            ))}
+              <p className="mt-2 text-sm text-muted-foreground">
+                {plan.description}
+              </p>
+              <ul className="mt-6 space-y-3">
+                {plan.features.map((feature) => (
+                  <li key={feature} className="flex items-start gap-2 text-sm">
+                    <Check
+                      className="mt-0.5 size-4 shrink-0 text-brand"
+                      aria-hidden
+                    />
+                    {feature}
+                  </li>
+                ))}
+              </ul>
+              <Button
+                asChild
+                className="mt-8 h-11 w-full bg-brand text-brand-foreground hover:bg-brand/90"
+              >
+                <Link href={plan.href}>{plan.cta}</Link>
+              </Button>
+            </div>
           </div>
         </section>
 
@@ -347,7 +316,7 @@ export default function Home() {
               className="h-12 shrink-0 bg-brand px-6 text-brand-foreground hover:bg-brand/90"
             >
               <Link href="/auth/sign-up">
-                Start free <ArrowRight className="size-4" aria-hidden />
+                Get started <ArrowRight className="size-4" aria-hidden />
               </Link>
             </Button>
           </div>
@@ -365,7 +334,7 @@ export default function Home() {
               Sign in
             </Link>
             <Link href="/auth/sign-up" className="hover:text-foreground">
-              Start free
+              Get started
             </Link>
           </div>
         </div>

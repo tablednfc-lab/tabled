@@ -36,7 +36,7 @@ export function UserMenu({ signInHref = "/auth/sign-in" }: { signInHref?: string
           size="sm"
           className="bg-brand text-brand-foreground hover:bg-brand/90"
         >
-          <Link href="/auth/sign-up">Start free</Link>
+          <Link href="/auth/sign-up">Get started</Link>
         </Button>
       </div>
     );
