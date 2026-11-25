@@ -81,6 +81,22 @@ export default async function DashboardPage() {
 
   const recent = todayOrders.slice(0, 6);
 
+  const openByTable = Array.from(
+    activeOrders.reduce((map, order) => {
+      const entry = map.get(order.tableLabel) ?? {
+        label: order.tableLabel,
+        count: 0,
+        total: 0,
+      };
+      entry.count += 1;
+      entry.total += order.total;
+      map.set(order.tableLabel, entry);
+      return map;
+    }, new Map<string, { label: string; count: number; total: number }>()),
+  )
+    .map(([, value]) => value)
+    .sort((a, b) => b.count - a.count);
+
   return (
     <div className="space-y-6">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
@@ -253,6 +269,41 @@ export default async function DashboardPage() {
           </CardContent>
         </Card>
       </div>
+
+      <Card className="gap-0 py-0">
+        <CardHeader className="flex flex-row items-center justify-between border-b px-5 py-4">
+          <CardTitle className="text-base">Open orders by table</CardTitle>
+          <Button asChild variant="ghost" size="sm">
+            <Link href="/dashboard/orders">Open board</Link>
+          </Button>
+        </CardHeader>
+        <CardContent className="px-5 py-4">
+          {openByTable.length === 0 ? (
+            <p className="text-sm text-muted-foreground">
+              No table is waiting on an order right now.
+            </p>
+          ) : (
+            <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+              {openByTable.map((table) => (
+                <div
+                  key={table.label}
+                  className="flex items-center justify-between gap-3 rounded-lg border bg-muted/30 px-3 py-2.5"
+                >
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-medium">{table.label}</p>
+                    <p className="text-xs text-muted-foreground">
+                      {table.count} open {table.count === 1 ? "order" : "orders"}
+                    </p>
+                  </div>
+                  <p className="shrink-0 text-sm font-semibold tabular-nums">
+                    {formatMoney(table.total, restaurant.currency)}
+                  </p>
+                </div>
+              ))}
+            </div>
+          )}
+        </CardContent>
+      </Card>
     </div>
   );
 }

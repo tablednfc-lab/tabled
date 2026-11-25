@@ -5,6 +5,7 @@ import * as authSchema from "./db/auth-schema";
 import * as appSchema from "./db/schema";
 
 const isProduction = process.env.NODE_ENV === "production";
+const configuredUrl = process.env.BETTER_AUTH_URL?.trim();
 
 export const auth = betterAuth({
   database: drizzleAdapter(db, {
@@ -15,20 +16,18 @@ export const auth = betterAuth({
     enabled: true,
     minPasswordLength: 8,
   },
-  baseURL: isProduction
-    ? process.env.BETTER_AUTH_URL
+  baseURL: configuredUrl
+    ? configuredUrl
     : {
         allowedHosts: ["*"],
-        fallback: process.env.BETTER_AUTH_URL ?? "http://localhost:4000",
+        fallback: "http://localhost:4000",
       },
-  trustedOrigins: isProduction ? [] : ["*"],
-  advanced: isProduction
-    ? {}
-    : {
-        defaultCookieAttributes: {
-          sameSite: "none",
-          secure: true,
-          partitioned: true,
-        },
-      },
+  trustedOrigins: isProduction && configuredUrl ? [configuredUrl] : ["*"],
+  advanced: {
+    defaultCookieAttributes: {
+      sameSite: "none",
+      secure: true,
+      partitioned: true,
+    },
+  },
 });

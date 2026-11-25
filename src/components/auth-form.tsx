@@ -69,21 +69,31 @@ export function AuthForm({
 
     setSubmitting(true);
 
-    const { error } = isSignUp
-      ? await authClient.signUp.email({
-          email: email.trim(),
-          password,
-          name: name.trim(),
-        })
-      : await authClient.signIn.email({ email: email.trim(), password });
+    try {
+      const { error } = isSignUp
+        ? await authClient.signUp.email({
+            email: email.trim(),
+            password,
+            name: name.trim(),
+          })
+        : await authClient.signIn.email({ email: email.trim(), password });
 
-    if (error) {
+      if (error) {
+        const message = error.message?.trim();
+        setErrors({
+          form:
+            message && message.length > 0 && message.length < 200
+              ? message
+              : isSignUp
+                ? "We could not create your account. Try a different email."
+                : "Email or password is incorrect.",
+        });
+        setSubmitting(false);
+        return;
+      }
+    } catch {
       setErrors({
-        form:
-          error.message ||
-          (isSignUp
-            ? "We could not create your account. Try a different email."
-            : "Email or password is incorrect."),
+        form: "We could not reach the server. Check your connection and try again.",
       });
       setSubmitting(false);
       return;

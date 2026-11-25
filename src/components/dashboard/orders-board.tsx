@@ -1,7 +1,16 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Loader2, RefreshCw, Volume2, VolumeX } from "lucide-react";
+import Link from "next/link";
+import {
+  Armchair,
+  LayoutList,
+  Loader2,
+  Receipt,
+  RefreshCw,
+  Volume2,
+  VolumeX,
+} from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { OrderStatusBadge } from "@/components/order-status-badge";
@@ -48,6 +57,14 @@ const COLUMNS: { status: OrderStatus; title: string; hint: string }[] = [
   { status: "served", title: "Served", hint: "At the table" },
 ];
 
+const STATUS_RANK: Record<OrderStatus, number> = {
+  pending: 0,
+  preparing: 1,
+  served: 2,
+  completed: 3,
+  cancelled: 4,
+};
+
 function timeAgo(iso: string, now: number) {
   const minutes = Math.max(0, Math.round((now - new Date(iso).getTime()) / 60000));
   if (minutes < 1) return "just now";
@@ -65,6 +82,7 @@ export function OrdersBoard({
   initialOrders: BoardOrder[];
 }) {
   const [orders, setOrders] = useState(initialOrders);
+  const [view, setView] = useState<"board" | "table">("board");
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [soundOn, setSoundOn] = useState(true);
@@ -211,6 +229,118 @@ export function OrdersBoard({
 
   const openCount = orders.length;
 
+  const tableGroups = Array.from(
+    orders.reduce((map, order) => {
+      const group = map.get(order.tableLabel) ?? [];
+      group.push(order);
+      map.set(order.tableLabel, group);
+      return map;
+    }, new Map<string, BoardOrder[]>()),
+  )
+    .map(([label, groupOrders]) => ({
+      label,
+      orders: [...groupOrders].sort(
+        (a, b) => STATUS_RANK[a.status] - STATUS_RANK[b.status],
+      ),
+      total: groupOrders.reduce((sum, order) => sum + order.total, 0),
+      oldest: groupOrders.reduce(
+        (earliest, order) =>
+          new Date(order.createdAt) < new Date(earliest)
+            ? order.createdAt
+            : earliest,
+        groupOrders[0].createdAt,
+      ),
+    }))
+    .sort((a, b) => a.label.localeCompare(b.label, undefined, { numeric: true }));
+
+  function renderOrderCard(order: BoardOrder) {
+    const next = NEXT_STATUS[order.status];
+    return (
+      <article
+        key={order.id}
+        className={cn(
+          "rounded-xl border bg-card p-4 shadow-sm",
+          order.status === "pending" && "border-brand/40",
+        )}
+      >
+        <div className="flex items-start justify-between gap-2">
+          <div>
+            <p className="font-medium">{order.tableLabel}</p>
+            <p
+              className="text-xs text-muted-foreground"
+              suppressHydrationWarning
+            >
+              #{order.id.slice(0, 5).toUpperCase()} ·{" "}
+              {timeAgo(order.createdAt, now)}
+              {order.customerName ? ` · ${order.customerName}` : ""}
+            </p>
+          </div>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                aria-label={`Actions for order from ${order.tableLabel}`}
+              >
+                <span className="text-lg leading-none">⋯</span>
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuItem
+                variant="destructive"
+                onSelect={() => setCancelTarget(order)}
+              >
+                Cancel order
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
+
+        <ul className="mt-3 space-y-1 text-sm">
+          {order.items.map((item) => (
+            <li key={item.id} className="flex justify-between gap-3">
+              <span className="min-w-0 truncate">
+                <span className="text-muted-foreground tabular-nums">
+                  {item.quantity}×
+                </span>{" "}
+                {item.name}
+              </span>
+              <span className="shrink-0 tabular-nums text-muted-foreground">
+                {formatMoney(item.price * item.quantity, currency)}
+              </span>
+            </li>
+          ))}
+        </ul>
+
+        {order.note && (
+          <p className="mt-3 rounded-md bg-amber-50 px-2.5 py-1.5 text-xs text-amber-900">
+            <span className="font-medium">Note:</span> {order.note}
+          </p>
+        )}
+
+        <div className="mt-3 flex items-center justify-between border-t pt-3">
+          <OrderStatusBadge status={order.status} />
+          <span className="text-sm font-semibold tabular-nums">
+            {formatMoney(order.total, currency)}
+          </span>
+        </div>
+
+        {next && (
+          <Button
+            onClick={() => setStatus(order, next)}
+            disabled={busyId === order.id}
+            className="mt-3 h-10 w-full bg-brand text-brand-foreground hover:bg-brand/90"
+          >
+            {busyId === order.id && (
+              <Loader2 className="size-4 animate-spin" aria-hidden />
+            )}
+            {NEXT_STATUS_LABEL[order.status]}
+          </Button>
+        )}
+      </article>
+    );
+  }
+
   return (
     <div className="space-y-6">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
@@ -230,10 +360,44 @@ export function OrdersBoard({
           <p className="mt-1 text-sm text-muted-foreground">
             {openCount === 0
               ? "No open orders. New ones appear here automatically."
-              : `${openCount} open ${openCount === 1 ? "order" : "orders"} · updates every 7 seconds.`}
+              : `${openCount} open ${openCount === 1 ? "order" : "orders"} across ${tableGroups.length} ${tableGroups.length === 1 ? "table" : "tables"} · updates every 7 seconds.`}
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <div
+            role="group"
+            aria-label="Order view"
+            className="inline-flex rounded-lg border bg-card p-0.5"
+          >
+            <button
+              type="button"
+              onClick={() => setView("board")}
+              aria-pressed={view === "board"}
+              className={cn(
+                "inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors",
+                view === "board"
+                  ? "bg-brand text-brand-foreground"
+                  : "text-muted-foreground hover:text-foreground",
+              )}
+            >
+              <LayoutList className="size-3.5" aria-hidden />
+              By status
+            </button>
+            <button
+              type="button"
+              onClick={() => setView("table")}
+              aria-pressed={view === "table"}
+              className={cn(
+                "inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors",
+                view === "table"
+                  ? "bg-brand text-brand-foreground"
+                  : "text-muted-foreground hover:text-foreground",
+              )}
+            >
+              <Armchair className="size-3.5" aria-hidden />
+              By table
+            </button>
+          </div>
           <Button
             variant="outline"
             size="sm"
@@ -260,6 +424,12 @@ export function OrdersBoard({
             )}
             {refreshing ? "Refreshing…" : "Refresh"}
           </Button>
+          <Button asChild variant="outline" size="sm">
+            <Link href="/dashboard/orders/history">
+              <Receipt className="size-4" aria-hidden />
+              History
+            </Link>
+          </Button>
         </div>
       </div>
 
@@ -272,120 +442,87 @@ export function OrdersBoard({
         </div>
       )}
 
-      <div className="grid gap-5 lg:grid-cols-3">
-        {COLUMNS.map((column) => {
-          const columnOrders = orders.filter(
-            (order) => order.status === column.status,
-          );
-          return (
-            <section key={column.status} className="flex flex-col gap-3">
-              <div className="flex items-center justify-between">
-                <div>
-                  <h2 className="text-sm font-semibold">{column.title}</h2>
-                  <p className="text-xs text-muted-foreground">{column.hint}</p>
+      {view === "board" ? (
+        <div className="grid gap-5 lg:grid-cols-3">
+          {COLUMNS.map((column) => {
+            const columnOrders = orders.filter(
+              (order) => order.status === column.status,
+            );
+            return (
+              <section key={column.status} className="flex flex-col gap-3">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <h2 className="text-sm font-semibold">{column.title}</h2>
+                    <p className="text-xs text-muted-foreground">{column.hint}</p>
+                  </div>
+                  <span className="rounded-full border bg-card px-2 py-0.5 text-xs font-medium tabular-nums">
+                    {columnOrders.length}
+                  </span>
                 </div>
-                <span className="rounded-full border bg-card px-2 py-0.5 text-xs font-medium tabular-nums">
-                  {columnOrders.length}
-                </span>
-              </div>
 
-              {columnOrders.length === 0 ? (
-                <div className="rounded-xl border border-dashed bg-card/50 px-4 py-10 text-center text-sm text-muted-foreground">
-                  Nothing here.
-                </div>
-              ) : (
-                columnOrders.map((order) => {
-                  const next = NEXT_STATUS[order.status];
-                  return (
-                    <article
-                      key={order.id}
-                      className={cn(
-                        "rounded-xl border bg-card p-4 shadow-sm",
-                        order.status === "pending" && "border-brand/40",
-                      )}
+                {columnOrders.length === 0 ? (
+                  <div className="rounded-xl border border-dashed bg-card/50 px-4 py-10 text-center text-sm text-muted-foreground">
+                    Nothing here.
+                  </div>
+                ) : (
+                  columnOrders.map(renderOrderCard)
+                )}
+              </section>
+            );
+          })}
+        </div>
+      ) : tableGroups.length === 0 ? (
+        <div className="rounded-xl border border-dashed bg-card/50 px-4 py-16 text-center">
+          <Armchair
+            className="mx-auto size-6 text-muted-foreground"
+            aria-hidden
+          />
+          <p className="mt-3 text-sm font-medium">No tables ordering right now</p>
+          <p className="mt-1 text-sm text-muted-foreground">
+            When a guest scans a table QR code and orders, that table shows up
+            here with its orders grouped together.
+          </p>
+        </div>
+      ) : (
+        <div className="grid gap-5 lg:grid-cols-2 xl:grid-cols-3">
+          {tableGroups.map((group) => (
+            <section
+              key={group.label}
+              aria-label={`Orders for ${group.label}`}
+              className="flex flex-col rounded-2xl border bg-muted/30 p-3"
+            >
+              <div className="flex items-center justify-between gap-2 px-1 pb-3">
+                <div className="flex items-center gap-2">
+                  <span className="flex size-8 items-center justify-center rounded-lg bg-brand-muted text-brand">
+                    <Armchair className="size-4" aria-hidden />
+                  </span>
+                  <div>
+                    <h2 className="text-sm font-semibold leading-tight">
+                      {group.label}
+                    </h2>
+                    <p
+                      className="text-xs text-muted-foreground"
+                      suppressHydrationWarning
                     >
-                      <div className="flex items-start justify-between gap-2">
-                        <div>
-                          <p className="font-medium">{order.tableLabel}</p>
-                          <p
-                            className="text-xs text-muted-foreground"
-                            suppressHydrationWarning
-                          >
-                            #{order.id.slice(0, 5).toUpperCase()} ·{" "}
-                            {timeAgo(order.createdAt, now)}
-                            {order.customerName ? ` · ${order.customerName}` : ""}
-                          </p>
-                        </div>
-                        <DropdownMenu>
-                          <DropdownMenuTrigger asChild>
-                            <Button
-                              variant="ghost"
-                              size="icon-sm"
-                              aria-label={`Actions for order from ${order.tableLabel}`}
-                            >
-                              <span className="text-lg leading-none">⋯</span>
-                            </Button>
-                          </DropdownMenuTrigger>
-                          <DropdownMenuContent align="end">
-                            <DropdownMenuItem
-                              variant="destructive"
-                              onSelect={() => setCancelTarget(order)}
-                            >
-                              Cancel order
-                            </DropdownMenuItem>
-                          </DropdownMenuContent>
-                        </DropdownMenu>
-                      </div>
-
-                      <ul className="mt-3 space-y-1 text-sm">
-                        {order.items.map((item) => (
-                          <li key={item.id} className="flex justify-between gap-3">
-                            <span className="min-w-0 truncate">
-                              <span className="text-muted-foreground tabular-nums">
-                                {item.quantity}×
-                              </span>{" "}
-                              {item.name}
-                            </span>
-                            <span className="shrink-0 tabular-nums text-muted-foreground">
-                              {formatMoney(item.price * item.quantity, currency)}
-                            </span>
-                          </li>
-                        ))}
-                      </ul>
-
-                      {order.note && (
-                        <p className="mt-3 rounded-md bg-amber-50 px-2.5 py-1.5 text-xs text-amber-900">
-                          <span className="font-medium">Note:</span> {order.note}
-                        </p>
-                      )}
-
-                      <div className="mt-3 flex items-center justify-between border-t pt-3">
-                        <OrderStatusBadge status={order.status} />
-                        <span className="text-sm font-semibold tabular-nums">
-                          {formatMoney(order.total, currency)}
-                        </span>
-                      </div>
-
-                      {next && (
-                        <Button
-                          onClick={() => setStatus(order, next)}
-                          disabled={busyId === order.id}
-                          className="mt-3 h-10 w-full bg-brand text-brand-foreground hover:bg-brand/90"
-                        >
-                          {busyId === order.id && (
-                            <Loader2 className="size-4 animate-spin" aria-hidden />
-                          )}
-                          {NEXT_STATUS_LABEL[order.status]}
-                        </Button>
-                      )}
-                    </article>
-                  );
-                })
-              )}
+                      {group.orders.length} open · oldest{" "}
+                      {timeAgo(group.oldest, now)}
+                    </p>
+                  </div>
+                </div>
+                <div className="text-right">
+                  <p className="text-xs text-muted-foreground">Running total</p>
+                  <p className="text-sm font-semibold tabular-nums">
+                    {formatMoney(group.total, currency)}
+                  </p>
+                </div>
+              </div>
+              <div className="flex flex-col gap-3">
+                {group.orders.map(renderOrderCard)}
+              </div>
             </section>
-          );
-        })}
-      </div>
+          ))}
+        </div>
+      )}
 
       <AlertDialog
         open={Boolean(cancelTarget)}
