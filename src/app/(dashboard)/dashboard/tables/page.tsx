@@ -28,7 +28,7 @@ export default async function TablesPage() {
 
   const withQr: TableWithQr[] = await Promise.all(
     tables.map(async (table) => {
-      const link = `${baseUrl}/r/${restaurant.slug}/table/${table.code}`;
+      const link = `${baseUrl}/q/${table.id}`;
       const qrDataUrl = await QRCode.toDataURL(link, {
         margin: 1,
         width: 320,

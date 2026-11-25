@@ -66,8 +66,8 @@ export function DashboardShell({
   const [mobileOpen, setMobileOpen] = useState(false);
 
   return (
-    <div className="min-h-svh bg-muted/20">
-      <aside className="fixed inset-y-0 left-0 hidden w-60 flex-col border-r bg-background lg:flex">
+    <div className="min-h-svh bg-muted/20 print:bg-white">
+      <aside className="fixed inset-y-0 left-0 hidden w-60 flex-col border-r bg-background lg:flex print:hidden">
         <div className="flex h-16 items-center px-5">
           <Logo />
         </div>
@@ -106,8 +106,8 @@ export function DashboardShell({
         </div>
       </aside>
 
-      <div className="lg:pl-60">
-        <header className="sticky top-0 z-30 flex h-16 items-center justify-between gap-3 border-b bg-background/90 px-4 backdrop-blur sm:px-6">
+      <div className="lg:pl-60 print:pl-0">
+        <header className="sticky top-0 z-30 flex h-16 items-center justify-between gap-3 border-b bg-background/90 px-4 backdrop-blur sm:px-6 print:hidden">
           <div className="flex items-center gap-3">
             <Button
               variant="ghost"
@@ -134,7 +134,7 @@ export function DashboardShell({
             <UserMenu />
           </div>
         </header>
-        <main className="mx-auto w-full max-w-6xl px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
+        <main className="mx-auto w-full max-w-6xl px-4 py-6 sm:px-6 lg:px-8 lg:py-8 print:max-w-none print:p-0">
           {children}
         </main>
       </div>

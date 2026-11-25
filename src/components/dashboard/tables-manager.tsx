@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   Check,
@@ -9,6 +10,7 @@ import {
   Loader2,
   Pencil,
   Plus,
+  Printer,
   QrCode,
   Trash2,
 } from "lucide-react";
@@ -125,13 +127,24 @@ export function TablesManager({ tables }: { tables: TableWithQr[] }) {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="font-display text-2xl tracking-tight sm:text-3xl">
-          Tables &amp; QR codes
-        </h1>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Each table has its own code, so orders arrive with the right table number.
-        </p>
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+        <div>
+          <h1 className="font-display text-2xl tracking-tight sm:text-3xl">
+            Tables &amp; QR codes
+          </h1>
+          <p className="mt-1 text-sm text-muted-foreground">
+            Every table gets its own unique QR code, so orders arrive with the
+            right table number.
+          </p>
+        </div>
+        {tables.length > 0 && (
+          <Button asChild variant="outline" className="shrink-0">
+            <Link href="/dashboard/tables/print">
+              <Printer className="size-4" aria-hidden />
+              Print all QR codes
+            </Link>
+          </Button>
+        )}
       </div>
 
       <form
@@ -191,7 +204,7 @@ export function TablesManager({ tables }: { tables: TableWithQr[] }) {
                 <div className="min-w-0 flex-1">
                   <p className="truncate font-medium">{table.label}</p>
                   <p className="mt-0.5 text-xs text-muted-foreground">
-                    Code: {table.code}
+                    Code: {table.code} · unique
                   </p>
                   <p className="mt-2 break-all text-xs text-muted-foreground">
                     {table.link.replace(/^https?:\/\//, "")}
