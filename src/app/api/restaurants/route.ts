@@ -5,6 +5,7 @@ import {
   menuCategories,
   restaurantTables,
   restaurants,
+  subscriptions,
 } from "@/lib/db/schema";
 import { apiError, requireApiUser } from "@/lib/api";
 import { slugify } from "@/lib/slug";
@@ -98,6 +99,13 @@ export async function POST(request: Request) {
           code: `t${number}`,
         })),
       );
+
+      await tx.insert(subscriptions).values({
+        restaurantId: created.id,
+        status: "trialing",
+        trialEndsAt: new Date(Date.now() + 14 * 24 * 60 * 60 * 1000),
+        currency: created.currency,
+      });
 
       return created;
     });

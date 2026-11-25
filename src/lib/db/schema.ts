@@ -32,6 +32,7 @@ export const restaurants = pgTable(
     phone: text("phone"),
     currency: text("currency").notNull().default("INR"),
     taxPercent: integer("tax_percent").notNull().default(0),
+    theme: text("theme").notNull().default("ember"),
     isActive: boolean("is_active").notNull().default(true),
     createdAt: timestamp("created_at").defaultNow().notNull(),
     updatedAt: timestamp("updated_at")
@@ -42,6 +43,32 @@ export const restaurants = pgTable(
   (table) => [
     uniqueIndex("restaurants_slug_idx").on(table.slug),
     index("restaurants_ownerId_idx").on(table.ownerId),
+  ],
+);
+
+export const subscriptions = pgTable(
+  "subscriptions",
+  {
+    id: id(),
+    restaurantId: text("restaurant_id")
+      .notNull()
+      .references(() => restaurants.id, { onDelete: "cascade" }),
+    plan: text("plan").notNull().default("tabled-monthly"),
+    status: text("status").notNull().default("trialing"),
+    price: integer("price").notNull().default(49900),
+    currency: text("currency").notNull().default("INR"),
+    trialEndsAt: timestamp("trial_ends_at"),
+    currentPeriodEnd: timestamp("current_period_end"),
+    cancelledAt: timestamp("cancelled_at"),
+    note: text("note"),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at")
+      .defaultNow()
+      .$onUpdate(() => new Date())
+      .notNull(),
+  },
+  (table) => [
+    uniqueIndex("subscriptions_restaurantId_idx").on(table.restaurantId),
   ],
 );
 
@@ -165,6 +192,17 @@ export const restaurantsRelations = relations(restaurants, ({ one, many }) => ({
   items: many(menuItems),
   tables: many(restaurantTables),
   orders: many(orders),
+  subscription: one(subscriptions, {
+    fields: [restaurants.id],
+    references: [subscriptions.restaurantId],
+  }),
+}));
+
+export const subscriptionsRelations = relations(subscriptions, ({ one }) => ({
+  restaurant: one(restaurants, {
+    fields: [subscriptions.restaurantId],
+    references: [restaurants.id],
+  }),
 }));
 
 export const menuCategoriesRelations = relations(
@@ -223,6 +261,7 @@ export const orderItemsRelations = relations(orderItems, ({ one }) => ({
   }),
 }));
 
+export type Subscription = typeof subscriptions.$inferSelect;
 export type Restaurant = typeof restaurants.$inferSelect;
 export type NewRestaurant = typeof restaurants.$inferInsert;
 export type MenuCategory = typeof menuCategories.$inferSelect;

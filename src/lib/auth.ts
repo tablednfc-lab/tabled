@@ -16,6 +16,16 @@ export const auth = betterAuth({
     enabled: true,
     minPasswordLength: 8,
   },
+  user: {
+    additionalFields: {
+      role: {
+        type: "string",
+        required: false,
+        defaultValue: "owner",
+        input: false,
+      },
+    },
+  },
   baseURL: configuredUrl
     ? configuredUrl
     : {

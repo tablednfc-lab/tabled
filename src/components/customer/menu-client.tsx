@@ -31,6 +31,7 @@ export type CustomerRestaurant = {
   phone: string | null;
   currency: string;
   taxPercent: number;
+  theme: string;
 };
 
 export type CustomerItem = {
@@ -184,7 +185,10 @@ export function MenuClient({
   const hasItems = itemCount > 0;
 
   return (
-    <div className="min-h-svh bg-background pb-28">
+    <div
+      data-theme={restaurant.theme}
+      className="min-h-svh bg-background pb-28"
+    >
       <header className="relative">
         <div className="relative h-44 w-full overflow-hidden bg-zinc-900 sm:h-60">
           {restaurant.coverUrl ? (
@@ -195,7 +199,13 @@ export function MenuClient({
               className="size-full object-cover"
             />
           ) : (
-            <div className="size-full bg-[radial-gradient(circle_at_30%_20%,oklch(0.58_0.15_42/0.6),transparent_55%),radial-gradient(circle_at_80%_80%,oklch(0.3_0.05_40),transparent_60%)]" />
+            <div
+              className="size-full"
+              style={{
+                background:
+                  "radial-gradient(circle at 30% 20%, color-mix(in oklab, var(--brand) 70%, transparent), transparent 55%), radial-gradient(circle at 80% 80%, color-mix(in oklab, var(--brand) 30%, black), transparent 60%)",
+              }}
+            />
           )}
           <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/20 to-transparent" />
           <div className="absolute inset-x-0 bottom-0 mx-auto w-full max-w-3xl px-4 pb-5">

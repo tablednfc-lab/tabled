@@ -4,6 +4,7 @@ import { db } from "@/lib/db";
 import { restaurants } from "@/lib/db/schema";
 import { apiError, requireApiUser } from "@/lib/api";
 import { slugify } from "@/lib/slug";
+import { isThemeId } from "@/lib/themes";
 
 const updateSchema = z.object({
   name: z.string().trim().min(2).max(80).optional(),
@@ -16,6 +17,7 @@ const updateSchema = z.object({
   phone: z.string().trim().max(30).optional().nullable(),
   currency: z.string().trim().length(3).optional(),
   taxPercent: z.number().int().min(0).max(30).optional(),
+  theme: z.string().trim().optional(),
   isActive: z.boolean().optional(),
 });
 
@@ -62,6 +64,12 @@ export async function PATCH(
     }
 
     if (changes.currency) changes.currency = changes.currency.toUpperCase();
+
+    if (changes.theme !== undefined) {
+      if (!isThemeId(changes.theme)) {
+        return apiError("Pick a theme from the list.");
+      }
+    }
 
     const [updated] = await db
       .update(restaurants)

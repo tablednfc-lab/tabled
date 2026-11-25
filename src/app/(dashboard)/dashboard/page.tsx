@@ -10,7 +10,7 @@ import {
   UtensilsCrossed,
 } from "lucide-react";
 import { db } from "@/lib/db";
-import { menuItems, orders, restaurantTables } from "@/lib/db/schema";
+import { menuItems, orders, restaurantTables, subscriptions } from "@/lib/db/schema";
 import { getOwnerRestaurant, requireUser } from "@/lib/session";
 import { formatMoney } from "@/lib/money";
 import { isOrderStatus, type OrderStatus } from "@/lib/order-status";
@@ -28,7 +28,7 @@ export default async function DashboardPage() {
   const startOfDay = new Date();
   startOfDay.setHours(0, 0, 0, 0);
 
-  const [todayOrders, itemCount, tableCount] = await Promise.all([
+  const [todayOrders, itemCount, tableCount, subscription] = await Promise.all([
     db.query.orders.findMany({
       where: and(
         eq(orders.restaurantId, restaurant.id),
@@ -45,6 +45,9 @@ export default async function DashboardPage() {
       .select({ value: count() })
       .from(restaurantTables)
       .where(eq(restaurantTables.restaurantId, restaurant.id)),
+    db.query.subscriptions.findFirst({
+      where: eq(subscriptions.restaurantId, restaurant.id),
+    }),
   ]);
 
   const activeOrders = todayOrders.filter(
@@ -118,6 +121,26 @@ export default async function DashboardPage() {
           </Link>
         </Button>
       </div>
+
+      {(subscription?.status === "trialing" ||
+        subscription?.status === "past_due" ||
+        subscription?.status === "cancelled") && (
+        <div className="flex flex-col gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900 sm:flex-row sm:items-center sm:justify-between">
+          <p>
+            {subscription.status === "trialing"
+              ? "You are on a free trial of the ₹499/month plan."
+              : subscription.status === "past_due"
+                ? "Your ₹499 payment for this month is still due."
+                : "Your subscription is cancelled."}
+          </p>
+          <Link
+            href="/dashboard/billing"
+            className="shrink-0 font-medium underline underline-offset-4"
+          >
+            {subscription.status === "trialing" ? "View plan" : "Fix billing"}
+          </Link>
+        </div>
+      )}
 
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         {stats.map((stat) => (

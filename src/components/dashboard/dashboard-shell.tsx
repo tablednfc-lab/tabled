@@ -6,6 +6,7 @@ import { usePathname } from "next/navigation";
 import {
   ArrowUpRight,
   ClipboardList,
+  CreditCard,
   LayoutDashboard,
   Menu as MenuIcon,
   QrCode,
@@ -23,6 +24,7 @@ const NAV = [
   { href: "/dashboard/orders", label: "Live orders", icon: ClipboardList },
   { href: "/dashboard/menu", label: "Menu", icon: UtensilsCrossed },
   { href: "/dashboard/tables", label: "Tables & QR", icon: QrCode },
+  { href: "/dashboard/billing", label: "Billing", icon: CreditCard },
   { href: "/dashboard/settings", label: "Settings", icon: Settings },
 ];
 

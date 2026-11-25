@@ -3,13 +3,14 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { Copy, ExternalLink, Loader2 } from "lucide-react";
+import { Check, Copy, ExternalLink, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
+import { THEMES } from "@/lib/themes";
 import {
   Select,
   SelectContent,
@@ -32,6 +33,7 @@ export type SettingsRestaurant = {
   phone: string | null;
   currency: string;
   taxPercent: number;
+  theme: string;
   isActive: boolean;
 };
 
@@ -48,6 +50,7 @@ export function SettingsForm({ restaurant }: { restaurant: SettingsRestaurant })
     phone: restaurant.phone ?? "",
     currency: restaurant.currency,
     taxPercent: String(restaurant.taxPercent),
+    theme: restaurant.theme,
     isActive: restaurant.isActive,
   });
   const [errors, setErrors] = useState<{ name?: string; slug?: string; form?: string }>(
@@ -88,6 +91,7 @@ export function SettingsForm({ restaurant }: { restaurant: SettingsRestaurant })
             ? Math.min(Math.max(Math.round(tax), 0), 30)
             : 0,
           isActive: form.isActive,
+          theme: form.theme,
         }),
       });
       const data = (await response.json()) as {
@@ -267,6 +271,56 @@ export function SettingsForm({ restaurant }: { restaurant: SettingsRestaurant })
               aria-label="Accept new orders"
             />
           </div>
+        </div>
+      </section>
+
+      <section className="rounded-xl border bg-card p-4 sm:p-5">
+        <h2 className="font-medium">Menu theme</h2>
+        <p className="mt-1 text-sm text-muted-foreground">
+          Pick the colours and mood guests see when they open your menu.
+        </p>
+        <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          {THEMES.map((theme) => {
+            const selected = form.theme === theme.id;
+            return (
+              <button
+                key={theme.id}
+                type="button"
+                onClick={() => update("theme", theme.id)}
+                aria-pressed={selected}
+                className={
+                  selected
+                    ? "rounded-xl border-2 border-brand bg-brand-muted/40 p-3 text-left ring-2 ring-brand/15"
+                    : "rounded-xl border bg-background p-3 text-left transition-colors hover:border-brand/40"
+                }
+              >
+                <div className="flex items-center justify-between">
+                  <span className="flex items-center gap-1.5">
+                    <span
+                      className="size-4 rounded-full border border-black/10"
+                      style={{ backgroundColor: theme.brand }}
+                      aria-hidden
+                    />
+                    <span
+                      className="size-4 rounded-full border border-black/10"
+                      style={{ backgroundColor: theme.brandMuted }}
+                      aria-hidden
+                    />
+                    <span
+                      className="size-4 rounded-full border border-black/10"
+                      style={{ backgroundColor: theme.surface }}
+                      aria-hidden
+                    />
+                  </span>
+                  {selected && <Check className="size-4 text-brand" aria-hidden />}
+                </div>
+                <p className="mt-2 text-sm font-medium">{theme.name}</p>
+                <p className="mt-0.5 text-xs text-muted-foreground">
+                  {theme.description}
+                </p>
+              </button>
+            );
+          })}
         </div>
       </section>
 

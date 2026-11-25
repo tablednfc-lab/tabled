@@ -48,6 +48,7 @@ export async function MenuScreen({
         phone: restaurant.phone,
         currency: restaurant.currency,
         taxPercent: restaurant.taxPercent,
+        theme: restaurant.theme,
       }}
       categories={categories}
       acceptingOrders={restaurant.isActive}

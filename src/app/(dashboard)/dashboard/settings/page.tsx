@@ -28,6 +28,7 @@ export default async function SettingsPage() {
           phone: restaurant.phone,
           currency: restaurant.currency,
           taxPercent: restaurant.taxPercent,
+          theme: restaurant.theme,
           isActive: restaurant.isActive,
         }}
       />
