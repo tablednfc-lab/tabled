@@ -1,10 +1,10 @@
 import { NextResponse } from "next/server";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
-import { auth, OTP_RESEND_COOLDOWN_SECONDS } from "@/lib/auth";
+import { auth, OTP_EXPIRY_MINUTES, OTP_RESEND_COOLDOWN_SECONDS } from "@/lib/auth";
 import { db } from "@/lib/db";
-import { verification } from "@/lib/db/auth-schema";
-import { emailIsConfigured } from "@/lib/email";
+import { user, verification } from "@/lib/db/auth-schema";
+import { emailIsConfigured, sendPasswordResetEmail } from "@/lib/email";
 
 export const dynamic = "force-dynamic";
 
@@ -63,14 +63,59 @@ export async function POST(request: Request) {
     }
   }
 
+  const existingUser = await db.query.user.findFirst({
+    where: eq(user.email, email),
+  });
+
+  // Do not reveal whether the account exists. If it does not, behave exactly
+  // like a successful send.
+  if (!existingUser) {
+    return NextResponse.json({
+      ok: true,
+      email,
+      cooldown: OTP_RESEND_COOLDOWN_SECONDS,
+    });
+  }
+
+  if (record) {
+    await db
+      .delete(verification)
+      .where(eq(verification.identifier, IDENTIFIER(email)));
+  }
+
+  let otp: string;
   try {
-    await auth.api.requestPasswordResetEmailOTP({
-      body: { email },
+    otp = await auth.api.createVerificationOTP({
+      body: { email, type: "forget-password" },
     });
   } catch (error) {
-    // Respond generically so the endpoint cannot be used to probe for
-    // accounts. Delivery problems are logged for the operator.
-    console.error("Failed to send password reset OTP", error);
+    console.error("Failed to create password reset OTP", error);
+    return NextResponse.json(
+      { error: "We could not create a reset code. Please try again." },
+      { status: 500 },
+    );
+  }
+
+  const result = await sendPasswordResetEmail({
+    to: email,
+    name: existingUser.name,
+    otp,
+    expiresMinutes: OTP_EXPIRY_MINUTES,
+  });
+
+  if (!result.ok) {
+    await db
+      .delete(verification)
+      .where(eq(verification.identifier, IDENTIFIER(email)));
+    return NextResponse.json(
+      {
+        error:
+          result.reason === "not-configured"
+            ? "Email delivery is not configured yet."
+            : `We could not send the reset email. ${result.message}`,
+      },
+      { status: 502 },
+    );
   }
 
   return NextResponse.json({

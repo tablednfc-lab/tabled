@@ -1,10 +1,10 @@
 import { NextResponse } from "next/server";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
-import { auth, OTP_RESEND_COOLDOWN_SECONDS } from "@/lib/auth";
+import { auth, OTP_EXPIRY_MINUTES, OTP_RESEND_COOLDOWN_SECONDS } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { user, verification } from "@/lib/db/auth-schema";
-import { emailIsConfigured } from "@/lib/email";
+import { emailIsConfigured, sendOtpEmail } from "@/lib/email";
 
 export const dynamic = "force-dynamic";
 
@@ -75,18 +75,37 @@ export async function POST(request: Request) {
         { status: 429, headers: { "Retry-After": String(retryAfter) } },
       );
     }
+    await db.delete(verification).where(eq(verification.identifier, IDENTIFIER(email)));
   }
 
+  let otp: string;
   try {
-    await auth.api.sendVerificationOTP({
+    otp = await auth.api.createVerificationOTP({
       body: { email, type: "email-verification" },
     });
   } catch (error) {
-    console.error("Failed to send verification OTP", error);
+    console.error("Failed to create verification OTP", error);
+    return NextResponse.json(
+      { error: "We could not create a verification code. Please try again." },
+      { status: 500 },
+    );
+  }
+
+  const result = await sendOtpEmail({
+    to: email,
+    name: existingUser.name,
+    otp,
+    expiresMinutes: OTP_EXPIRY_MINUTES,
+  });
+
+  if (!result.ok) {
+    await db.delete(verification).where(eq(verification.identifier, IDENTIFIER(email)));
     return NextResponse.json(
       {
         error:
-          "We could not send the verification email. Please check the sending domain in Resend and try again.",
+          result.reason === "not-configured"
+            ? "Email delivery is not configured yet."
+            : `We could not send the email. ${result.message}`,
       },
       { status: 502 },
     );

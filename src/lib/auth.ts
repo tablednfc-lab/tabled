@@ -27,6 +27,9 @@ export const auth = betterAuth({
     autoSignIn: false,
   },
   emailVerification: {
+    // Send the code from our own route so delivery failures reach the user
+    // instead of being swallowed as a background task.
+    sendOnSignUp: false,
     autoSignInAfterVerification: true,
   },
   user: {

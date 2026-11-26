@@ -161,11 +161,20 @@ async function sendEmail({
       | null;
 
     if (!response.ok) {
-      const message =
+      const raw =
         payload?.message ??
         payload?.name ??
         `Resend rejected the request (HTTP ${response.status}).`;
-      console.error("Resend send failed", response.status, message);
+      console.error("Resend send failed", response.status, raw);
+
+      // Translate the most common Resend rejection into something a restaurant
+      // owner can act on.
+      const message = /verify a domain|testing emails/i.test(raw)
+        ? "The sending domain is not verified in Resend, so this email could not be delivered."
+        : /invalid `to` field|invalid.*recipient/i.test(raw)
+          ? "Resend rejected that recipient address."
+          : raw;
+
       return { ok: false, reason: "send-failed", message };
     }
 

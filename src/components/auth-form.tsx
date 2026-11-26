@@ -118,9 +118,7 @@ export function AuthForm({
         }
 
         const sent = await requestOtp(email.trim());
-        // Sign-up already triggers an OTP email via the auth hook; a 429 means
-        // one was just sent and the cooldown is active, so continue.
-        if (!sent.ok && sent.status !== 429 && sent.status !== 409) {
+        if (!sent.ok && sent.status !== 429) {
           setErrors({ form: sent.message });
           setSubmitting(false);
           return;
@@ -141,7 +139,12 @@ export function AuthForm({
         const message = signInError.message ?? "";
         const code = (signInError as { code?: string }).code;
         if (code === "EMAIL_NOT_VERIFIED" || /verif/i.test(message)) {
-          await requestOtp(email.trim());
+          const sent = await requestOtp(email.trim());
+          if (!sent.ok && sent.status !== 429) {
+            setErrors({ form: sent.message });
+            setSubmitting(false);
+            return;
+          }
           router.push(
             `/auth/verify-email?email=${encodeURIComponent(email.trim())}&redirectTo=${encodeURIComponent(redirectTo)}`,
           );
