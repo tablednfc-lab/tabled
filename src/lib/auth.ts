@@ -1,11 +1,19 @@
 import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
+import { emailOTP } from "better-auth/plugins";
+import { eq } from "drizzle-orm";
 import { db } from "./db";
 import * as authSchema from "./db/auth-schema";
 import * as appSchema from "./db/schema";
+import { sendOtpEmail } from "./email";
 
 const isProduction = process.env.NODE_ENV === "production";
 const configuredUrl = process.env.BETTER_AUTH_URL?.trim();
+
+export const OTP_EXPIRY_MINUTES = 5;
+export const OTP_LENGTH = 6;
+export const OTP_MAX_ATTEMPTS = 5;
+export const OTP_RESEND_COOLDOWN_SECONDS = 60;
 
 export const auth = betterAuth({
   database: drizzleAdapter(db, {
@@ -15,6 +23,11 @@ export const auth = betterAuth({
   emailAndPassword: {
     enabled: true,
     minPasswordLength: 8,
+    requireEmailVerification: true,
+    autoSignIn: false,
+  },
+  emailVerification: {
+    autoSignInAfterVerification: true,
   },
   user: {
     additionalFields: {
@@ -26,6 +39,34 @@ export const auth = betterAuth({
       },
     },
   },
+  plugins: [
+    emailOTP({
+      otpLength: OTP_LENGTH,
+      expiresIn: OTP_EXPIRY_MINUTES * 60,
+      allowedAttempts: OTP_MAX_ATTEMPTS,
+      resendStrategy: "rotate",
+      storeOTP: "hashed",
+      overrideDefaultEmailVerification: true,
+      sendVerificationOTP: async ({ email, otp, type }) => {
+        if (type !== "email-verification") return;
+
+        const found = await db.query.user.findFirst({
+          where: eq(authSchema.user.email, email.toLowerCase()),
+        });
+
+        const result = await sendOtpEmail({
+          to: email,
+          name: found?.name ?? "there",
+          otp,
+          expiresMinutes: OTP_EXPIRY_MINUTES,
+        });
+
+        if (!result.ok) {
+          throw new Error(`Could not send verification email: ${result.message}`);
+        }
+      },
+    }),
+  ],
   baseURL: configuredUrl
     ? configuredUrl
     : {

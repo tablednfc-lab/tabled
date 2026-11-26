@@ -11,7 +11,9 @@ export function apiError(message: string, status = 400) {
 
 export async function getApiUser() {
   const session = await auth.api.getSession({ headers: await headers() });
-  return session?.user ?? null;
+  if (!session?.user) return null;
+  if (!session.user.emailVerified) return null;
+  return session.user;
 }
 
 export async function requireApiUser() {

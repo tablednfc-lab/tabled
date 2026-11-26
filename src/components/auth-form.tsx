@@ -18,6 +18,34 @@ type FieldErrors = {
   form?: string;
 };
 
+async function requestOtp(
+  email: string,
+): Promise<{ ok: true } | { ok: false; message: string; status?: number }> {
+  try {
+    const response = await fetch("/api/auth/otp/send", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email }),
+    });
+    const data = (await response.json()) as { error?: string };
+    if (!response.ok) {
+      return {
+        ok: false,
+        status: response.status,
+        message:
+          data.error ??
+          "We could not send your verification email. Please try again.",
+      };
+    }
+    return { ok: true };
+  } catch {
+    return {
+      ok: false,
+      message: "We could not reach the server. Check your connection and try again.",
+    };
+  }
+}
+
 export function AuthForm({
   mode,
   redirectTo,
@@ -70,23 +98,60 @@ export function AuthForm({
     setSubmitting(true);
 
     try {
-      const { error } = isSignUp
-        ? await authClient.signUp.email({
-            email: email.trim(),
-            password,
-            name: name.trim(),
-          })
-        : await authClient.signIn.email({ email: email.trim(), password });
+      if (isSignUp) {
+        const { error: signUpError } = await authClient.signUp.email({
+          email: email.trim(),
+          password,
+          name: name.trim(),
+        });
 
-      if (error) {
-        const message = error.message?.trim();
+        if (signUpError) {
+          const message = signUpError.message?.trim();
+          setErrors({
+            form:
+              message && message.length > 0 && message.length < 200
+                ? message
+                : "We could not create your account. Try a different email.",
+          });
+          setSubmitting(false);
+          return;
+        }
+
+        const sent = await requestOtp(email.trim());
+        // Sign-up already triggers an OTP email via the auth hook; a 429 means
+        // one was just sent and the cooldown is active, so continue.
+        if (!sent.ok && sent.status !== 429 && sent.status !== 409) {
+          setErrors({ form: sent.message });
+          setSubmitting(false);
+          return;
+        }
+
+        router.push(
+          `/auth/verify-email?email=${encodeURIComponent(email.trim())}&redirectTo=${encodeURIComponent(redirectTo)}`,
+        );
+        return;
+      }
+
+      const { error: signInError } = await authClient.signIn.email({
+        email: email.trim(),
+        password,
+      });
+
+      if (signInError) {
+        const message = signInError.message ?? "";
+        const code = (signInError as { code?: string }).code;
+        if (code === "EMAIL_NOT_VERIFIED" || /verif/i.test(message)) {
+          await requestOtp(email.trim());
+          router.push(
+            `/auth/verify-email?email=${encodeURIComponent(email.trim())}&redirectTo=${encodeURIComponent(redirectTo)}`,
+          );
+          return;
+        }
         setErrors({
           form:
             message && message.length > 0 && message.length < 200
               ? message
-              : isSignUp
-                ? "We could not create your account. Try a different email."
-                : "Email or password is incorrect.",
+              : "Email or password is incorrect.",
         });
         setSubmitting(false);
         return;

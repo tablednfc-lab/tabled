@@ -15,6 +15,11 @@ export async function requireUser(redirectTo = "/dashboard") {
   if (!session) {
     redirect(`/auth/sign-in?redirectTo=${encodeURIComponent(redirectTo)}`);
   }
+  if (!session.user.emailVerified) {
+    redirect(
+      `/auth/verify-email?email=${encodeURIComponent(session.user.email)}&redirectTo=${encodeURIComponent(redirectTo)}`,
+    );
+  }
   return session.user;
 }
 
