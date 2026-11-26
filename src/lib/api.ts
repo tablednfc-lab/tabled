@@ -4,6 +4,12 @@ import { eq } from "drizzle-orm";
 import { auth } from "./auth";
 import { db } from "./db";
 import { restaurants } from "./db/schema";
+import {
+  effectiveStatus,
+  getSubscription,
+  hasAccess,
+  syncExpiredSubscriptions,
+} from "./subscriptions";
 
 export function apiError(message: string, status = 400) {
   return NextResponse.json({ error: message }, { status });
@@ -36,5 +42,28 @@ export async function requireApiRestaurant(userId: string) {
       response: apiError("Set up your restaurant first.", 400),
     };
   }
+
+  await syncExpiredSubscriptions();
+  const subscription = await getSubscription(restaurant.id);
+  if (!hasAccess(subscription)) {
+    return {
+      restaurant,
+      response: apiError(accessDeniedMessage(subscription), 402),
+    };
+  }
+
   return { restaurant, response: null };
+}
+
+export function accessDeniedMessage(
+  subscription: Parameters<typeof effectiveStatus>[0],
+) {
+  const status = effectiveStatus(subscription);
+  if (status === "suspended") {
+    return "This restaurant's subscription is suspended. Contact Tabled to restore access.";
+  }
+  if (status === "cancelled") {
+    return "This restaurant's subscription is cancelled. Contact Tabled to reactivate it.";
+  }
+  return "This restaurant's subscription has expired. Contact Tabled to renew it.";
 }

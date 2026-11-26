@@ -5,6 +5,11 @@ import { eq } from "drizzle-orm";
 import { auth } from "./auth";
 import { db } from "./db";
 import { restaurants, type Restaurant } from "./db/schema";
+import {
+  getSubscription,
+  hasAccess,
+  syncExpiredSubscriptions,
+} from "./subscriptions";
 
 export async function getSession() {
   return auth.api.getSession({ headers: await headers() });
@@ -31,9 +36,19 @@ export async function getOwnerRestaurant(
   });
 }
 
-export async function requireRestaurant() {
+export async function requireRestaurant({
+  allowInactive = false,
+}: { allowInactive?: boolean } = {}) {
   const user = await requireUser();
   const restaurant = await getOwnerRestaurant(user.id);
   if (!restaurant) redirect("/dashboard/setup");
-  return { user, restaurant };
+
+  await syncExpiredSubscriptions();
+  const subscription = await getSubscription(restaurant.id);
+
+  if (!allowInactive && !hasAccess(subscription)) {
+    redirect("/dashboard/billing?access=inactive");
+  }
+
+  return { user, restaurant, subscription };
 }

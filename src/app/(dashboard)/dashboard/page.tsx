@@ -12,6 +12,7 @@ import {
 import { db } from "@/lib/db";
 import { menuItems, orders, restaurantTables, subscriptions } from "@/lib/db/schema";
 import { getOwnerRestaurant, requireUser } from "@/lib/session";
+import { effectiveStatus } from "@/lib/subscriptions";
 import { formatMoney } from "@/lib/money";
 import { isOrderStatus, type OrderStatus } from "@/lib/order-status";
 import { OrderStatusBadge } from "@/components/order-status-badge";
@@ -122,25 +123,46 @@ export default async function DashboardPage() {
         </Button>
       </div>
 
-      {(subscription?.status === "trialing" ||
-        subscription?.status === "past_due" ||
-        subscription?.status === "cancelled") && (
-        <div className="flex flex-col gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900 sm:flex-row sm:items-center sm:justify-between">
-          <p>
-            {subscription.status === "trialing"
-              ? "You are on a free trial of the ₹499/month plan."
-              : subscription.status === "past_due"
-                ? "Your ₹499 payment for this month is still due."
-                : "Your subscription is cancelled."}
-          </p>
-          <Link
-            href="/dashboard/billing"
-            className="shrink-0 font-medium underline underline-offset-4"
-          >
-            {subscription.status === "trialing" ? "View plan" : "Fix billing"}
-          </Link>
-        </div>
-      )}
+      {(() => {
+        const status = effectiveStatus(subscription);
+        if (status === "active") return null;
+        const copy: Record<string, { message: string; action: string }> = {
+          trialing: {
+            message: "You are on a free trial of the ₹499/month plan.",
+            action: "View plan",
+          },
+          expired: {
+            message:
+              "Your subscription has expired. Menu editing and new orders are paused until Tabled renews it.",
+            action: "View billing",
+          },
+          suspended: {
+            message:
+              "Your subscription is suspended. Contact Tabled to restore access.",
+            action: "View billing",
+          },
+          cancelled: {
+            message: "Your subscription is cancelled.",
+            action: "View billing",
+          },
+          none: {
+            message: "No subscription is attached to this restaurant yet.",
+            action: "View billing",
+          },
+        };
+        const entry = copy[status] ?? copy.none;
+        return (
+          <div className="flex flex-col gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900 sm:flex-row sm:items-center sm:justify-between">
+            <p>{entry.message}</p>
+            <Link
+              href="/dashboard/billing"
+              className="shrink-0 font-medium underline underline-offset-4"
+            >
+              {entry.action}
+            </Link>
+          </div>
+        );
+      })()}
 
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         {stats.map((stat) => (

@@ -1,10 +1,12 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { eq } from "drizzle-orm";
-import { Check, CreditCard, IndianRupee } from "lucide-react";
-import { db } from "@/lib/db";
-import { subscriptions } from "@/lib/db/schema";
+import { Check, IndianRupee, MessageCircle, ShieldAlert } from "lucide-react";
 import { requireRestaurant } from "@/lib/session";
+import {
+  effectiveStatus,
+  subscriptionExpiry,
+  type SubscriptionStatusView,
+} from "@/lib/subscriptions";
 import { formatMoney } from "@/lib/money";
 import { Button } from "@/components/ui/button";
 
@@ -17,7 +19,7 @@ const dateFormatter = new Intl.DateTimeFormat("en-IN", {
 });
 
 const STATUS_COPY: Record<
-  string,
+  SubscriptionStatusView,
   { label: string; className: string; blurb: string }
 > = {
   active: {
@@ -28,17 +30,31 @@ const STATUS_COPY: Record<
   trialing: {
     label: "Trial",
     className: "border-amber-200 bg-amber-50 text-amber-900",
-    blurb: "You are on a free trial. Your first ₹499 payment is due when it ends.",
+    blurb:
+      "You are on a free trial. Your first payment is collected directly by the Tabled team when it ends.",
   },
-  past_due: {
-    label: "Payment due",
+  expired: {
+    label: "Expired",
+    className: "border-red-200 bg-red-50 text-red-800",
+    blurb:
+      "Your paid access has expired. Menu editing and new orders are paused until your subscription is renewed.",
+  },
+  suspended: {
+    label: "Suspended",
     className: "border-orange-200 bg-orange-50 text-orange-900",
-    blurb: "We have not received this month's payment yet.",
+    blurb:
+      "Your subscription is suspended. Contact the Tabled team to restore access.",
   },
   cancelled: {
     label: "Cancelled",
     className: "border-zinc-300 bg-zinc-100 text-zinc-700",
-    blurb: "Your subscription is cancelled. Reactivate to keep taking orders.",
+    blurb:
+      "Your subscription is cancelled. Contact the Tabled team if you would like to start again.",
+  },
+  none: {
+    label: "Not set up",
+    className: "border-zinc-300 bg-zinc-100 text-zinc-700",
+    blurb: "No subscription is attached to this restaurant yet.",
   },
 };
 
@@ -50,26 +66,42 @@ const INCLUDED = [
   "Menu themes and instant menu updates",
 ];
 
-export default async function BillingPage() {
-  const { restaurant } = await requireRestaurant();
-  const subscription = await db.query.subscriptions.findFirst({
-    where: eq(subscriptions.restaurantId, restaurant.id),
+export default async function BillingPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ access?: string }>;
+}) {
+  const params = await searchParams;
+  const { restaurant, subscription } = await requireRestaurant({
+    allowInactive: true,
   });
 
-  const status = subscription?.status ?? "trialing";
-  const meta = STATUS_COPY[status] ?? STATUS_COPY.trialing;
+  const status = effectiveStatus(subscription);
+  const meta = STATUS_COPY[status];
   const price = subscription?.price ?? 49900;
   const currency = subscription?.currency ?? restaurant.currency;
-  const renews = subscription?.currentPeriodEnd ?? subscription?.trialEndsAt ?? null;
+  const expires = subscriptionExpiry(subscription);
+  const blocked = params.access === "inactive" || status === "expired";
 
   return (
     <div className="space-y-6">
       <div>
         <h1 className="font-display text-2xl tracking-tight sm:text-3xl">Billing</h1>
         <p className="mt-1 text-sm text-muted-foreground">
-          One plan, one price. No add-ons and no per-table charges.
+          One plan, one price. Payments are collected directly by the Tabled team.
         </p>
       </div>
+
+      {blocked && (
+        <div className="flex items-start gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
+          <ShieldAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
+          <p>
+            Your subscription has expired, so menu changes and new orders are paused.
+            Contact Tabled to renew — access returns as soon as your payment is
+            recorded.
+          </p>
+        </div>
+      )}
 
       <section className="rounded-2xl border bg-card p-5 sm:p-6">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
@@ -95,16 +127,37 @@ export default async function BillingPage() {
         <dl className="mt-5 grid gap-3 border-t pt-5 text-sm sm:grid-cols-2">
           <div>
             <dt className="text-muted-foreground">
-              {status === "trialing" ? "Trial ends" : "Renews on"}
+              {status === "trialing" ? "Trial ends" : "Access until"}
             </dt>
             <dd className="mt-0.5 font-medium">
-              {renews ? dateFormatter.format(renews) : "—"}
+              {expires ? dateFormatter.format(expires) : "—"}
             </dd>
           </div>
           <div>
             <dt className="text-muted-foreground">Billing reference</dt>
             <dd className="mt-0.5 font-mono text-sm">/r/{restaurant.slug}</dd>
           </div>
+          {subscription?.lastPaymentAt && (
+            <div>
+              <dt className="text-muted-foreground">Last payment recorded</dt>
+              <dd className="mt-0.5 font-medium">
+                {formatMoney(
+                  subscription.lastPaymentAmount ?? 0,
+                  subscription.currency,
+                )}{" "}
+                on {dateFormatter.format(subscription.lastPaymentAt)}
+              </dd>
+            </div>
+          )}
+          {subscription?.lastPaymentMonths ? (
+            <div>
+              <dt className="text-muted-foreground">Last plan duration</dt>
+              <dd className="mt-0.5 font-medium">
+                {subscription.lastPaymentMonths}{" "}
+                {subscription.lastPaymentMonths === 1 ? "month" : "months"}
+              </dd>
+            </div>
+          ) : null}
         </dl>
 
         <ul className="mt-5 grid gap-2 border-t pt-5 text-sm sm:grid-cols-2">
@@ -125,15 +178,16 @@ export default async function BillingPage() {
           <div className="min-w-0">
             <h2 className="font-medium">How to pay</h2>
             <p className="mt-1 text-sm text-muted-foreground">
-              Tabled bills you directly. Send your payment to the Tabled team and
-              quote your billing reference{" "}
-              <span className="font-mono">/r/{restaurant.slug}</span>. Once received,
-              we mark the month paid and extend your subscription by 30 days.
+              Tabled does not take online payments. Pay the Tabled team directly in
+              cash or by bank transfer and quote your billing reference{" "}
+              <span className="font-mono">/r/{restaurant.slug}</span>. Once your
+              payment is received, we activate or extend your subscription — there is
+              no checkout or card payment on this site.
             </p>
             <div className="mt-3 flex flex-wrap gap-2">
               <Button asChild variant="outline" size="sm">
                 <Link href={`/r/${restaurant.slug}`} target="_blank">
-                  <CreditCard className="size-4" aria-hidden />
+                  <MessageCircle className="size-4" aria-hidden />
                   View my public menu
                 </Link>
               </Button>

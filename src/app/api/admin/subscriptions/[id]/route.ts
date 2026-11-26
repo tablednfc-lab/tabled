@@ -1,16 +1,45 @@
 import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/lib/db";
-import { subscriptions } from "@/lib/db/schema";
+import { subscriptionPayments, subscriptions } from "@/lib/db/schema";
 import { apiError, requireApiUser } from "@/lib/api";
+import {
+  addMonths,
+  hasAccess,
+  PLAN_MONTHS,
+  TRIAL_DAYS,
+} from "@/lib/subscriptions";
 
 const schema = z.object({
-  action: z.enum(["mark-paid", "activate", "trial", "past-due", "cancel"]),
+  action: z.enum([
+    "activate",
+    "renew",
+    "extend",
+    "suspend",
+    "resume",
+    "cancel",
+    "trial",
+  ]),
   months: z.number().int().min(1).max(24).optional(),
-  note: z.string().trim().max(200).optional().nullable(),
+  amount: z.number().int().min(0).max(100_000_000).optional(),
+  paidAt: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, "Use a YYYY-MM-DD payment date.")
+    .optional(),
+  note: z.string().trim().max(300).optional().nullable(),
 });
 
 const DAY = 24 * 60 * 60 * 1000;
+
+function parsePaidAt(value: string | undefined, now: Date) {
+  if (!value) return now;
+  const [year, month, day] = value.split("-").map(Number);
+  const parsed = new Date(Date.UTC(year, month - 1, day, 12, 0, 0));
+  if (Number.isNaN(parsed.getTime())) return null;
+  const endOfTomorrow = new Date(now.getTime() + 2 * DAY);
+  if (parsed.getTime() > endOfTomorrow.getTime()) return null;
+  return parsed;
+}
 
 export async function PATCH(
   request: Request,
@@ -28,7 +57,11 @@ export async function PATCH(
     return apiError("Send the action as JSON.");
   }
   const parsed = schema.safeParse(body);
-  if (!parsed.success) return apiError("Unknown subscription action.");
+  if (!parsed.success) {
+    return apiError(
+      parsed.error.issues[0]?.message ?? "Unknown subscription action.",
+    );
+  }
 
   const existing = await db.query.subscriptions.findFirst({
     where: eq(subscriptions.id, id),
@@ -36,43 +69,87 @@ export async function PATCH(
   if (!existing) return apiError("Subscription not found.", 404);
 
   const now = new Date();
+  const action = parsed.data.action;
   const changes: Partial<typeof subscriptions.$inferInsert> = {};
 
-  switch (parsed.data.action) {
-    case "mark-paid": {
-      const months = parsed.data.months ?? 1;
-      const base =
-        existing.currentPeriodEnd && existing.currentPeriodEnd > now
-          ? existing.currentPeriodEnd
-          : now;
-      changes.status = "active";
-      changes.currentPeriodEnd = new Date(base.getTime() + months * 30 * DAY);
-      changes.cancelledAt = null;
+  if (action === "activate" || action === "renew" || action === "extend") {
+    const months = parsed.data.months;
+    if (!months || !PLAN_MONTHS.includes(months as (typeof PLAN_MONTHS)[number])) {
+      return apiError("Choose a plan duration of 1, 3, 6, or 12 months.");
+    }
+
+    const paidAt = parsePaidAt(parsed.data.paidAt, now);
+    if (!paidAt) return apiError("Enter a valid payment date that is not in the future.");
+
+    const amount = parsed.data.amount ?? months * existing.price;
+    if (!Number.isInteger(amount) || amount < 0) {
+      return apiError("Enter the cash amount received.");
+    }
+
+    const currentEnd =
+      existing.currentPeriodEnd && existing.currentPeriodEnd > now
+        ? existing.currentPeriodEnd
+        : null;
+
+    // Activation starts a fresh term; renew and extend add on to any remaining
+    // paid time so a client never loses days they already paid for.
+    const base = action === "activate" ? now : currentEnd ?? now;
+    const periodEnd = addMonths(base, months);
+
+    changes.status = "active";
+    changes.currentPeriodEnd = periodEnd;
+    changes.cancelledAt = null;
+    changes.suspendedAt = null;
+    changes.lastPaymentAmount = amount;
+    changes.lastPaymentMonths = months;
+    changes.lastPaymentAt = paidAt;
+    if (parsed.data.note !== undefined) changes.note = parsed.data.note;
+
+    const [updated] = await db.transaction(async (tx) => {
+      const result = await tx
+        .update(subscriptions)
+        .set(changes)
+        .where(eq(subscriptions.id, id))
+        .returning();
+
+      await tx.insert(subscriptionPayments).values({
+        subscriptionId: id,
+        amount,
+        currency: existing.currency,
+        months,
+        paidAt,
+        note: parsed.data.note ?? null,
+        recordedBy: user.id,
+      });
+
+      return result;
+    });
+
+    return Response.json({ subscription: updated });
+  }
+
+  switch (action) {
+    case "suspend": {
+      changes.status = "suspended";
+      changes.suspendedAt = now;
       break;
     }
-    case "activate": {
-      changes.status = "active";
-      changes.currentPeriodEnd =
-        existing.currentPeriodEnd && existing.currentPeriodEnd > now
-          ? existing.currentPeriodEnd
-          : new Date(now.getTime() + 30 * DAY);
-      changes.cancelledAt = null;
-      break;
-    }
-    case "trial": {
-      changes.status = "trialing";
-      changes.trialEndsAt = new Date(now.getTime() + 14 * DAY);
-      changes.currentPeriodEnd = null;
-      changes.cancelledAt = null;
-      break;
-    }
-    case "past-due": {
-      changes.status = "past_due";
+    case "resume": {
+      changes.suspendedAt = null;
+      changes.status = hasAccess(existing, now) ? "active" : "expired";
       break;
     }
     case "cancel": {
       changes.status = "cancelled";
       changes.cancelledAt = now;
+      break;
+    }
+    case "trial": {
+      changes.status = "trialing";
+      changes.trialEndsAt = new Date(now.getTime() + TRIAL_DAYS * DAY);
+      changes.currentPeriodEnd = null;
+      changes.cancelledAt = null;
+      changes.suspendedAt = null;
       break;
     }
   }

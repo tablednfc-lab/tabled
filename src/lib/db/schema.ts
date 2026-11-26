@@ -60,6 +60,10 @@ export const subscriptions = pgTable(
     trialEndsAt: timestamp("trial_ends_at"),
     currentPeriodEnd: timestamp("current_period_end"),
     cancelledAt: timestamp("cancelled_at"),
+    suspendedAt: timestamp("suspended_at"),
+    lastPaymentAmount: integer("last_payment_amount"),
+    lastPaymentMonths: integer("last_payment_months"),
+    lastPaymentAt: timestamp("last_payment_at"),
     note: text("note"),
     createdAt: timestamp("created_at").defaultNow().notNull(),
     updatedAt: timestamp("updated_at")
@@ -69,6 +73,26 @@ export const subscriptions = pgTable(
   },
   (table) => [
     uniqueIndex("subscriptions_restaurantId_idx").on(table.restaurantId),
+  ],
+);
+
+export const subscriptionPayments = pgTable(
+  "subscription_payments",
+  {
+    id: id(),
+    subscriptionId: text("subscription_id")
+      .notNull()
+      .references(() => subscriptions.id, { onDelete: "cascade" }),
+    amount: integer("amount").notNull(),
+    currency: text("currency").notNull().default("INR"),
+    months: integer("months").notNull(),
+    paidAt: timestamp("paid_at").notNull(),
+    note: text("note"),
+    recordedBy: text("recorded_by"),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (table) => [
+    index("subscription_payments_subscriptionId_idx").on(table.subscriptionId),
   ],
 );
 

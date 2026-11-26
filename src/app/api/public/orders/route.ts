@@ -9,6 +9,7 @@ import {
   restaurants,
 } from "@/lib/db/schema";
 import { apiError } from "@/lib/api";
+import { getSubscription, hasAccess, syncExpiredSubscriptions } from "@/lib/subscriptions";
 
 export const dynamic = "force-dynamic";
 
@@ -50,6 +51,15 @@ export async function POST(request: Request) {
       ),
     });
     if (!restaurant) return apiError("This restaurant is not taking orders.", 404);
+
+    await syncExpiredSubscriptions();
+    const subscription = await getSubscription(restaurant.id);
+    if (!hasAccess(subscription)) {
+      return apiError(
+        "This restaurant is not accepting orders right now. Please ask a member of staff.",
+        402,
+      );
+    }
 
     const table = await db.query.restaurantTables.findFirst({
       where: and(
