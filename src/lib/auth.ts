@@ -5,7 +5,7 @@ import { eq } from "drizzle-orm";
 import { db } from "./db";
 import * as authSchema from "./db/auth-schema";
 import * as appSchema from "./db/schema";
-import { sendOtpEmail } from "./email";
+import { sendOtpEmail, sendPasswordResetEmail } from "./email";
 
 const isProduction = process.env.NODE_ENV === "production";
 const configuredUrl = process.env.BETTER_AUTH_URL?.trim();
@@ -48,21 +48,26 @@ export const auth = betterAuth({
       storeOTP: "hashed",
       overrideDefaultEmailVerification: true,
       sendVerificationOTP: async ({ email, otp, type }) => {
-        if (type !== "email-verification") return;
+        if (type !== "email-verification" && type !== "forget-password") return;
 
         const found = await db.query.user.findFirst({
           where: eq(authSchema.user.email, email.toLowerCase()),
         });
 
-        const result = await sendOtpEmail({
+        const payload = {
           to: email,
           name: found?.name ?? "there",
           otp,
           expiresMinutes: OTP_EXPIRY_MINUTES,
-        });
+        };
+
+        const result =
+          type === "forget-password"
+            ? await sendPasswordResetEmail(payload)
+            : await sendOtpEmail(payload);
 
         if (!result.ok) {
-          throw new Error(`Could not send verification email: ${result.message}`);
+          throw new Error(`Could not send ${type} email: ${result.message}`);
         }
       },
     }),

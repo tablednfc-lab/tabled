@@ -2,7 +2,7 @@ import "server-only";
 
 const RESEND_ENDPOINT = "https://api.resend.com/emails";
 
-export type OtpEmailResult =
+export type EmailResult =
   | { ok: true; id: string | null }
   | { ok: false; reason: "not-configured" | "send-failed"; message: string };
 
@@ -15,25 +15,30 @@ function escapeHtml(value: string) {
     .replace(/'/g, "&#39;");
 }
 
-function otpEmailHtml({
-  name,
+function codeEmailHtml({
+  heading,
+  intro,
+  note,
+  preview,
   otp,
   expiresMinutes,
 }: {
-  name: string;
+  heading: string;
+  intro: string;
+  note: string;
+  preview: string;
   otp: string;
   expiresMinutes: number;
 }) {
-  const safeName = escapeHtml(name);
   return `<!doctype html>
 <html lang="en">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
-    <title>Verify your email address</title>
+    <title>${escapeHtml(heading)}</title>
   </head>
   <body style="margin:0;padding:0;background-color:#f5f3ef;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">
-    <div style="display:none;max-height:0;overflow:hidden;opacity:0;">Your Tabled verification code is ${otp}. It expires in ${expiresMinutes} minutes.</div>
+    <div style="display:none;max-height:0;overflow:hidden;opacity:0;">${escapeHtml(preview)}</div>
     <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background-color:#f5f3ef;padding:32px 16px;">
       <tr>
         <td align="center">
@@ -45,16 +50,16 @@ function otpEmailHtml({
             </tr>
             <tr>
               <td style="padding:32px 28px 8px 28px;">
-                <h1 style="margin:0;font-size:22px;line-height:1.3;color:#1c1917;">Verify your email address</h1>
+                <h1 style="margin:0;font-size:22px;line-height:1.3;color:#1c1917;">${escapeHtml(heading)}</h1>
                 <p style="margin:12px 0 0 0;font-size:15px;line-height:1.6;color:#57534e;">
-                  Hi ${safeName}, welcome to Tabled. Enter the code below to confirm your email address and finish setting up your account.
+                  ${intro}
                 </p>
               </td>
             </tr>
             <tr>
               <td style="padding:24px 28px;">
                 <div style="background-color:#fdf1ea;border:1px solid #f2d7c6;border-radius:12px;padding:20px;text-align:center;">
-                  <p style="margin:0 0 6px 0;font-size:12px;letter-spacing:0.14em;text-transform:uppercase;color:#9a6a4f;">Your verification code</p>
+                  <p style="margin:0 0 6px 0;font-size:12px;letter-spacing:0.14em;text-transform:uppercase;color:#9a6a4f;">Your code</p>
                   <p style="margin:0;font-size:36px;line-height:1.1;font-weight:700;letter-spacing:0.28em;color:#1c1917;font-family:'Courier New',Courier,monospace;">${otp}</p>
                 </div>
                 <p style="margin:16px 0 0 0;font-size:14px;line-height:1.6;color:#57534e;text-align:center;">
@@ -66,7 +71,7 @@ function otpEmailHtml({
               <td style="padding:0 28px 28px 28px;">
                 <div style="border-top:1px solid #eee9e1;padding-top:16px;">
                   <p style="margin:0;font-size:13px;line-height:1.6;color:#78716c;">
-                    If you did not create a Tabled account, you can safely ignore this email. Never share this code with anyone.
+                    ${escapeHtml(note)}
                   </p>
                 </div>
               </td>
@@ -86,25 +91,29 @@ function otpEmailHtml({
 </html>`;
 }
 
-function otpEmailText({
-  name,
+function codeEmailText({
+  heading,
+  intro,
+  note,
   otp,
   expiresMinutes,
 }: {
-  name: string;
+  heading: string;
+  intro: string;
+  note: string;
   otp: string;
   expiresMinutes: number;
 }) {
   return [
-    `Hi ${name},`,
+    heading,
     "",
-    "Welcome to Tabled. Use this code to verify your email address:",
+    intro.replace(/<[^>]+>/g, ""),
     "",
     `    ${otp}`,
     "",
     `This code expires in ${expiresMinutes} minutes and can only be used once.`,
     "",
-    "If you did not create a Tabled account, you can ignore this email.",
+    note,
     "",
     "— Tabled",
   ].join("\n");
@@ -114,17 +123,17 @@ export function emailIsConfigured() {
   return Boolean(process.env.RESEND_API_KEY?.trim());
 }
 
-export async function sendOtpEmail({
+async function sendEmail({
   to,
-  name,
-  otp,
-  expiresMinutes,
+  subject,
+  html,
+  text,
 }: {
   to: string;
-  name: string;
-  otp: string;
-  expiresMinutes: number;
-}): Promise<OtpEmailResult> {
+  subject: string;
+  html: string;
+  text: string;
+}): Promise<EmailResult> {
   const apiKey = process.env.RESEND_API_KEY?.trim();
   if (!apiKey) {
     return {
@@ -144,13 +153,7 @@ export async function sendOtpEmail({
         Authorization: `Bearer ${apiKey}`,
         "Content-Type": "application/json",
       },
-      body: JSON.stringify({
-        from,
-        to: [to],
-        subject: "Verify Your Email Address",
-        html: otpEmailHtml({ name, otp, expiresMinutes }),
-        text: otpEmailText({ name, otp, expiresMinutes }),
-      }),
+      body: JSON.stringify({ from, to: [to], subject, html, text }),
     });
 
     const payload = (await response.json().catch(() => null)) as
@@ -175,4 +178,80 @@ export async function sendOtpEmail({
       message: "We could not reach the email service. Please try again.",
     };
   }
+}
+
+export async function sendOtpEmail({
+  to,
+  name,
+  otp,
+  expiresMinutes,
+}: {
+  to: string;
+  name: string;
+  otp: string;
+  expiresMinutes: number;
+}): Promise<EmailResult> {
+  const safeName = escapeHtml(name);
+  const heading = "Verify your email address";
+  const intro = `Hi ${safeName}, welcome to Tabled. Enter the code below to confirm your email address and finish setting up your account.`;
+  const note =
+    "If you did not create a Tabled account, you can safely ignore this email. Never share this code with anyone.";
+
+  return sendEmail({
+    to,
+    subject: "Verify Your Email Address",
+    html: codeEmailHtml({
+      heading,
+      intro,
+      note,
+      preview: `Your Tabled verification code is ${otp}. It expires in ${expiresMinutes} minutes.`,
+      otp,
+      expiresMinutes,
+    }),
+    text: codeEmailText({
+      heading,
+      intro,
+      note,
+      otp,
+      expiresMinutes,
+    }),
+  });
+}
+
+export async function sendPasswordResetEmail({
+  to,
+  name,
+  otp,
+  expiresMinutes,
+}: {
+  to: string;
+  name: string;
+  otp: string;
+  expiresMinutes: number;
+}): Promise<EmailResult> {
+  const safeName = escapeHtml(name);
+  const heading = "Reset your password";
+  const intro = `Hi ${safeName}, we received a request to reset the password for your Tabled account. Enter the code below to choose a new password.`;
+  const note =
+    "If you did not ask to reset your password, you can ignore this email — your current password will stay the same. Never share this code with anyone.";
+
+  return sendEmail({
+    to,
+    subject: "Reset Your Password",
+    html: codeEmailHtml({
+      heading,
+      intro,
+      note,
+      preview: `Your Tabled password reset code is ${otp}. It expires in ${expiresMinutes} minutes.`,
+      otp,
+      expiresMinutes,
+    }),
+    text: codeEmailText({
+      heading,
+      intro,
+      note,
+      otp,
+      expiresMinutes,
+    }),
+  });
 }

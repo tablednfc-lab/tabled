@@ -215,7 +215,17 @@ export function AuthForm({
       </div>
 
       <div className="space-y-2">
-        <Label htmlFor="password">Password</Label>
+        <div className="flex items-center justify-between gap-2">
+          <Label htmlFor="password">Password</Label>
+          {!isSignUp && (
+            <Link
+              href={`/auth/forgot-password?redirectTo=${encodeURIComponent(redirectTo)}`}
+              className="text-sm font-medium text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
+            >
+              Forgot password?
+            </Link>
+          )}
+        </div>
         <div className="relative">
           <Input
             id="password"
