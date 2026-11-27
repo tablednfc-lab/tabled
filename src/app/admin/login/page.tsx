@@ -8,11 +8,18 @@ import { Logo } from "@/components/logo";
 
 export const metadata: Metadata = { title: "Platform sign in" };
 
-export default async function AdminLoginPage() {
+export default async function AdminLoginPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ email?: string }>;
+}) {
   const session = await getSession();
   if (session) {
     redirect(isPlatformAdmin(session.user) ? "/admin" : "/dashboard");
   }
+
+  const params = await searchParams;
+  const defaultEmail = (params.email ?? "").trim().slice(0, 200);
 
   return (
     <main className="flex min-h-svh items-center justify-center bg-zinc-950 px-4 py-10">
@@ -29,10 +36,15 @@ export default async function AdminLoginPage() {
             Tabled console
           </h1>
           <p className="mt-1 text-sm text-zinc-400">
-            Sign in to see every restaurant and manage subscriptions.
+            Sign in with your admin email and password to manage every restaurant
+            and subscription.
           </p>
           <div className="mt-6 [&_input]:border-zinc-700 [&_input]:bg-zinc-950 [&_input]:text-zinc-100 [&_label]:text-zinc-300">
-            <AuthForm mode="sign-in" redirectTo="/admin" />
+            <AuthForm
+              mode="sign-in"
+              redirectTo="/admin"
+              defaultEmail={defaultEmail}
+            />
           </div>
         </div>
         <p className="mt-4 text-center text-xs text-zinc-500">

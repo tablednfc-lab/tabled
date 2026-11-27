@@ -49,13 +49,15 @@ async function requestOtp(
 export function AuthForm({
   mode,
   redirectTo,
+  defaultEmail = "",
 }: {
   mode: Mode;
   redirectTo: string;
+  defaultEmail?: string;
 }) {
   const router = useRouter();
   const [name, setName] = useState("");
-  const [email, setEmail] = useState("");
+  const [email, setEmail] = useState(defaultEmail);
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [errors, setErrors] = useState<FieldErrors>({});

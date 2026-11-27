@@ -336,6 +336,9 @@ export default function Home() {
             <Link href="/auth/sign-up" className="hover:text-foreground">
               Get started
             </Link>
+            <Link href="/admin/login" className="hover:text-foreground">
+              Admin login
+            </Link>
           </div>
         </div>
       </footer>

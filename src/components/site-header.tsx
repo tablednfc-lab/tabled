@@ -17,6 +17,9 @@ export function SiteHeader() {
           <Link href="/r/spice-garden/table/t4" className="transition-colors hover:text-foreground">
             Live demo
           </Link>
+          <Link href="/admin/login" className="transition-colors hover:text-foreground">
+            Admin
+          </Link>
         </nav>
         <UserMenu />
       </div>
