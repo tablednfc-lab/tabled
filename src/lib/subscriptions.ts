@@ -5,7 +5,7 @@ import { subscriptions } from "./db/schema";
 
 export const PLAN_MONTHS = [1, 3, 6, 12] as const;
 export type PlanMonths = (typeof PLAN_MONTHS)[number];
-export const MONTHLY_PRICE = 49900;
+export const MONTHLY_PRICE = 89900;
 export const TRIAL_DAYS = 14;
 
 export type SubscriptionStatusView =

@@ -88,7 +88,7 @@ export async function loadAdminRestaurants(): Promise<AdminRestaurantRow[]> {
     revenue: Number(row.revenue ?? 0),
     subscriptionStatus: row.subscriptionStatus ?? "none",
     plan: row.plan ?? "tabled-monthly",
-    price: row.price ?? 49900,
+    price: row.price ?? 89900,
     currency: row.currency ?? "INR",
   }));
 }
@@ -239,6 +239,6 @@ export async function AdminStats() {
     expired: counts.expired,
     suspended: counts.suspended,
     cancelled: counts.cancelled,
-    mrr: counts.active * 499,
+    mrr: counts.active * 899,
   };
 }

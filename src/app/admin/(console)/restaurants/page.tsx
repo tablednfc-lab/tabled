@@ -14,7 +14,7 @@ export default async function AdminRestaurantsPage() {
         </h1>
         <p className="mt-1 text-sm text-zinc-400">
           {rows.length} {rows.length === 1 ? "restaurant" : "restaurants"} ·{" "}
-          {paying} paying ₹499/month.
+          {paying} paying ₹899/month.
         </p>
       </div>
       <RestaurantsTable rows={rows} />

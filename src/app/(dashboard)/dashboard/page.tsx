@@ -128,7 +128,7 @@ export default async function DashboardPage() {
         if (status === "active") return null;
         const copy: Record<string, { message: string; action: string }> = {
           trialing: {
-            message: "You are on a free trial of the ₹499/month plan.",
+            message: "You are on a free trial of the ₹899/month plan.",
             action: "View plan",
           },
           expired: {

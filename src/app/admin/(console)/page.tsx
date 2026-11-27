@@ -22,7 +22,7 @@ export default async function AdminOverviewPage() {
     {
       label: "Monthly revenue",
       value: formatMoney(stats.mrr, "INR"),
-      hint: `${stats.active} × ₹499`,
+      hint: `${stats.active} × ₹899`,
       icon: IndianRupee,
     },
     {

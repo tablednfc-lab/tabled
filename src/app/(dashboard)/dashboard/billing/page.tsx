@@ -78,7 +78,7 @@ export default async function BillingPage({
 
   const status = effectiveStatus(subscription);
   const meta = STATUS_COPY[status];
-  const price = subscription?.price ?? 49900;
+  const price = subscription?.price ?? 89900;
   const currency = subscription?.currency ?? restaurant.currency;
   const expires = subscriptionExpiry(subscription);
   const blocked = params.access === "inactive" || status === "expired";

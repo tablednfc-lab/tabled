@@ -56,7 +56,7 @@ const features = [
 
 const plan = {
   name: "Tabled",
-  price: "₹499",
+  price: "₹899",
   period: "per month",
   description: "One plan, one price. Everything a restaurant needs to take orders at the table.",
   features: [
@@ -68,7 +68,7 @@ const plan = {
     "Daily sales overview",
     "Support when you need it",
   ],
-  cta: "Start for ₹499",
+  cta: "Start for ₹899",
   href: "/auth/sign-up",
 };
 
@@ -136,7 +136,7 @@ export default function Home() {
                 </Button>
               </div>
               <p className="mt-4 text-sm text-muted-foreground">
-                ₹499 a month. Cancel anytime.
+                ₹899 a month. Cancel anytime.
               </p>
             </div>
 
@@ -259,7 +259,7 @@ export default function Home() {
               One simple price, per restaurant.
             </h2>
             <p className="mt-3 text-sm text-muted-foreground">
-              ₹499 a month. No free tier, no tiers to compare, no surprises.
+              ₹899 a month. No free tier, no tiers to compare, no surprises.
             </p>
           </div>
           <div className="mx-auto mt-12 max-w-md">

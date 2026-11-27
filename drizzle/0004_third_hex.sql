@@ -1,0 +1,1 @@
+ALTER TABLE "subscriptions" ALTER COLUMN "price" SET DEFAULT 89900;

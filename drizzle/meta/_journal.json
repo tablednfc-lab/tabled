@@ -29,6 +29,13 @@
       "when": 1795737760694,
       "tag": "0003_acoustic_doctor_spectrum",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1795739321020,
+      "tag": "0004_third_hex",
+      "breakpoints": true
     }
   ]
 }

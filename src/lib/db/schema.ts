@@ -55,7 +55,7 @@ export const subscriptions = pgTable(
       .references(() => restaurants.id, { onDelete: "cascade" }),
     plan: text("plan").notNull().default("tabled-monthly"),
     status: text("status").notNull().default("trialing"),
-    price: integer("price").notNull().default(49900),
+    price: integer("price").notNull().default(89900),
     currency: text("currency").notNull().default("INR"),
     trialEndsAt: timestamp("trial_ends_at"),
     currentPeriodEnd: timestamp("current_period_end"),
