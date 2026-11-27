@@ -16,7 +16,7 @@ export default async function AdminOverviewPage() {
     {
       label: "Restaurants",
       value: String(stats.restaurants),
-      hint: `${stats.trialing} on trial · ${stats.active} paying`,
+      hint: `${stats.active} active · ${stats.expired} expired · ${stats.suspended} suspended`,
       icon: Store,
     },
     {
@@ -66,10 +66,14 @@ export default async function AdminOverviewPage() {
         ))}
       </div>
 
-      {stats.pastDue > 0 && (
+      {stats.expired + stats.suspended > 0 && (
         <div className="rounded-xl border border-orange-900 bg-orange-950/50 px-4 py-3 text-sm text-orange-200">
-          {stats.pastDue} {stats.pastDue === 1 ? "restaurant is" : "restaurants are"} past
-          due. Follow up or cancel from the list below.
+          {stats.expired + stats.suspended}{" "}
+          {stats.expired + stats.suspended === 1 ? "client is" : "clients are"} without
+          active access ({stats.expired} expired, {stats.suspended} suspended).{" "}
+          <Link href="/admin/clients?status=expired" className="font-medium underline underline-offset-4">
+            Review subscriptions
+          </Link>
         </div>
       )}
 

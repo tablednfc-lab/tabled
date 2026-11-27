@@ -5,8 +5,8 @@ import { subscriptionPayments, subscriptions } from "@/lib/db/schema";
 import { apiError, requireApiUser } from "@/lib/api";
 import {
   addMonths,
-  hasAccess,
   PLAN_MONTHS,
+  statusFromDates,
   TRIAL_DAYS,
 } from "@/lib/subscriptions";
 
@@ -136,7 +136,7 @@ export async function PATCH(
     }
     case "resume": {
       changes.suspendedAt = null;
-      changes.status = hasAccess(existing, now) ? "active" : "expired";
+      changes.status = statusFromDates(existing, now);
       break;
     }
     case "cancel": {

@@ -6,7 +6,8 @@ import { orders, restaurants, subscriptions } from "@/lib/db/schema";
 import { user } from "@/lib/db/auth-schema";
 import { formatMoney } from "@/lib/money";
 import { getTheme } from "@/lib/themes";
-import { SubscriptionActions } from "@/components/admin/subscription-actions";
+import { effectiveStatus, syncExpiredSubscriptions } from "@/lib/subscriptions";
+
 
 export type AdminRestaurantRow = {
   id: string;
@@ -31,6 +32,8 @@ export type AdminRestaurantRow = {
 const STATUS_STYLES: Record<string, string> = {
   active: "border-emerald-800 bg-emerald-950 text-emerald-300",
   trialing: "border-amber-800 bg-amber-950 text-amber-300",
+  expired: "border-red-900 bg-red-950 text-red-300",
+  suspended: "border-orange-900 bg-orange-950 text-orange-300",
   past_due: "border-orange-800 bg-orange-950 text-orange-300",
   cancelled: "border-zinc-700 bg-zinc-900 text-zinc-400",
 };
@@ -182,15 +185,12 @@ export function RestaurantsTable({ rows }: { rows: AdminRestaurantRow[] }) {
                       : "—"}
                 </td>
                 <td className="px-4 py-3 text-right">
-                  {row.subscriptionId ? (
-                    <SubscriptionActions
-                      subscriptionId={row.subscriptionId}
-                      restaurantName={row.name}
-                      status={row.subscriptionStatus}
-                    />
-                  ) : (
-                    <span className="text-xs text-zinc-500">No plan</span>
-                  )}
+                  <Link
+                    href={`/admin/clients?q=${encodeURIComponent(row.ownerEmail)}`}
+                    className="inline-flex items-center gap-1 rounded-lg border border-zinc-700 px-2.5 py-1 text-xs font-medium text-zinc-200 hover:bg-zinc-800 hover:text-white"
+                  >
+                    Manage
+                  </Link>
                 </td>
               </tr>
             );
@@ -211,23 +211,34 @@ export async function AdminStats() {
     .from(orders)
     .where(sql`${orders.status} <> 'cancelled'`);
 
+  await syncExpiredSubscriptions();
   const subs = await db
-    .select({ status: subscriptions.status, n: count() })
-    .from(subscriptions)
-    .groupBy(subscriptions.status);
+    .select({
+      status: subscriptions.status,
+      currentPeriodEnd: subscriptions.currentPeriodEnd,
+      trialEndsAt: subscriptions.trialEndsAt,
+    })
+    .from(subscriptions);
 
-  const byStatus = new Map(subs.map((row) => [row.status, Number(row.n)]));
-  const active = byStatus.get("active") ?? 0;
-  const trialing = byStatus.get("trialing") ?? 0;
-  const pastDue = byStatus.get("past_due") ?? 0;
+  const counts = {
+    active: 0,
+    trialing: 0,
+    expired: 0,
+    suspended: 0,
+    cancelled: 0,
+    none: 0,
+  };
+  for (const sub of subs) counts[effectiveStatus(sub)] += 1;
 
   return {
     restaurants: Number(restaurantCount?.value ?? 0),
     orders: Number(orderStats?.total ?? 0),
     revenue: Number(orderStats?.revenue ?? 0),
-    active,
-    trialing,
-    pastDue,
-    mrr: active * 499,
+    active: counts.active,
+    trialing: counts.trialing,
+    expired: counts.expired,
+    suspended: counts.suspended,
+    cancelled: counts.cancelled,
+    mrr: counts.active * 499,
   };
 }

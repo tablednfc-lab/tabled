@@ -66,6 +66,20 @@ export function hasAccess(
   return status === "active" || status === "trialing";
 }
 
+/**
+ * The status implied purely by the dates, used when lifting a suspension so a
+ * resumed client gets back the access they already paid for (or none if their
+ * period ran out while suspended).
+ */
+export function statusFromDates(
+  sub: SubscriptionLike,
+  now: Date = new Date(),
+): "active" | "trialing" | "expired" {
+  const end = subscriptionExpiry(sub);
+  if (!end || end.getTime() <= now.getTime()) return "expired";
+  return sub?.currentPeriodEnd ? "active" : "trialing";
+}
+
 export async function getSubscription(restaurantId: string) {
   return db.query.subscriptions.findFirst({
     where: eq(subscriptions.restaurantId, restaurantId),

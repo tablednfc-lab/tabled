@@ -103,11 +103,18 @@ export async function loadAdminClients({
   const now = new Date();
 
   return rows
-    .map((row) => ({
-      ...row,
-      status: effectiveStatus(row, now),
-      expiry: subscriptionExpiry(row),
-    }))
+    .map((row) => {
+      const like = {
+        status: row.rawStatus,
+        currentPeriodEnd: row.currentPeriodEnd,
+        trialEndsAt: row.trialEndsAt,
+      };
+      return {
+        ...row,
+        status: effectiveStatus(like, now),
+        expiry: subscriptionExpiry(like),
+      };
+    })
     .filter((row) => (status === "all" ? true : row.status === status));
 }
 
@@ -151,5 +158,3 @@ export async function loadRecentPayments(limit = 8) {
 
   return rows;
 }
-
-import { subscriptionPayments as subscriptionPayments } from "./db/schema";

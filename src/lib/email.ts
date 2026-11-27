@@ -2,6 +2,11 @@ import "server-only";
 
 const RESEND_ENDPOINT = "https://api.resend.com/emails";
 
+// Sender for every Tabled email. Must be on the verified Resend domain
+// (tabled.co.in). Set EMAIL_FROM to override; there is intentionally no
+// sandbox/onboarding fallback.
+export const DEFAULT_EMAIL_FROM = "Tabled <noreply@tabled.co.in>";
+
 export type EmailResult =
   | { ok: true; id: string | null }
   | { ok: false; reason: "not-configured" | "send-failed"; message: string };
@@ -143,8 +148,7 @@ async function sendEmail({
     };
   }
 
-  const from =
-    process.env.EMAIL_FROM?.trim() || "Tabled <onboarding@resend.dev>";
+  const from = process.env.EMAIL_FROM?.trim() || DEFAULT_EMAIL_FROM;
 
   try {
     const response = await fetch(RESEND_ENDPOINT, {

@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { LayoutDashboard, LogOut, ShieldCheck, UtensilsCrossed } from "lucide-react";
+import { LayoutDashboard, LogOut, ShieldCheck, Users, UtensilsCrossed } from "lucide-react";
 import { requireAdmin } from "@/lib/admin";
 import { Logo } from "@/components/logo";
 import { Button } from "@/components/ui/button";
@@ -10,6 +10,7 @@ export const metadata: Metadata = { title: "Platform console" };
 
 const NAV = [
   { href: "/admin", label: "Overview", icon: LayoutDashboard },
+  { href: "/admin/clients", label: "Clients", icon: Users },
   { href: "/admin/restaurants", label: "Restaurants", icon: UtensilsCrossed },
 ];
 
