@@ -10,6 +10,7 @@ const updateSchema = z.object({
   description: z.string().trim().max(300).optional().nullable(),
   price: z.number().int().min(0).max(100_000_000).optional(),
   imageUrl: z.string().trim().max(500).optional().nullable(),
+  imagePublicId: z.string().trim().max(300).optional().nullable(),
   isVeg: z.boolean().optional(),
   isSpicy: z.boolean().optional(),
   isAvailable: z.boolean().optional(),

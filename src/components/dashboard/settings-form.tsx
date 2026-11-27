@@ -11,6 +11,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
 import { THEMES } from "@/lib/themes";
+import { ImageUploadField } from "@/components/image-upload-field";
 import {
   Select,
   SelectContent,
@@ -28,7 +29,9 @@ export type SettingsRestaurant = {
   tagline: string | null;
   description: string | null;
   logoUrl: string | null;
+  logoPublicId: string | null;
   coverUrl: string | null;
+  coverPublicId: string | null;
   address: string | null;
   phone: string | null;
   currency: string;
@@ -57,6 +60,12 @@ export function SettingsForm({ restaurant }: { restaurant: SettingsRestaurant })
     {},
   );
   const [saving, setSaving] = useState(false);
+  const [logoPublicId, setLogoPublicId] = useState<string | null>(
+    restaurant.logoPublicId,
+  );
+  const [coverPublicId, setCoverPublicId] = useState<string | null>(
+    restaurant.coverPublicId,
+  );
   const [copied, setCopied] = useState(false);
 
   function update<K extends keyof typeof form>(key: K, value: (typeof form)[K]) {
@@ -83,7 +92,9 @@ export function SettingsForm({ restaurant }: { restaurant: SettingsRestaurant })
           tagline: form.tagline.trim() || null,
           description: form.description.trim() || null,
           logoUrl: form.logoUrl.trim() || null,
+          logoPublicId,
           coverUrl: form.coverUrl.trim() || null,
+          coverPublicId,
           address: form.address.trim() || null,
           phone: form.phone.trim() || null,
           currency: form.currency,
@@ -327,29 +338,28 @@ export function SettingsForm({ restaurant }: { restaurant: SettingsRestaurant })
       <section className="rounded-xl border bg-card p-4 sm:p-5">
         <h2 className="font-medium">Photos</h2>
         <p className="mt-1 text-sm text-muted-foreground">
-          Paste image links. A cover photo appears at the top of your menu.
+          Add your logo and a cover photo from your gallery. The cover appears at
+          the top of your menu.
         </p>
-        <div className="mt-4 grid gap-4">
-          <div className="space-y-2">
-            <Label htmlFor="settings-logo">Logo URL</Label>
-            <Input
-              id="settings-logo"
-              value={form.logoUrl}
-              onChange={(event) => update("logoUrl", event.target.value)}
-              placeholder="https://…"
-              className="h-11 text-base"
-            />
-          </div>
-          <div className="space-y-2">
-            <Label htmlFor="settings-cover">Cover photo URL</Label>
-            <Input
-              id="settings-cover"
-              value={form.coverUrl}
-              onChange={(event) => update("coverUrl", event.target.value)}
-              placeholder="https://…"
-              className="h-11 text-base"
-            />
-          </div>
+        <div className="mt-4 grid gap-5">
+          <ImageUploadField
+            kind="logo"
+            label="Restaurant logo"
+            value={form.logoUrl}
+            onChange={(url) => update("logoUrl", url)}
+            publicId={logoPublicId}
+            onPublicIdChange={setLogoPublicId}
+            disabled={saving}
+          />
+          <ImageUploadField
+            kind="cover"
+            label="Cover photo"
+            value={form.coverUrl}
+            onChange={(url) => update("coverUrl", url)}
+            publicId={coverPublicId}
+            onPublicIdChange={setCoverPublicId}
+            disabled={saving}
+          />
         </div>
       </section>
 

@@ -33,6 +33,7 @@ export default async function MenuPage() {
           description: item.description,
           price: item.price,
           imageUrl: item.imageUrl,
+          imagePublicId: item.imagePublicId,
           isVeg: item.isVeg,
           isSpicy: item.isSpicy,
           isAvailable: item.isAvailable,

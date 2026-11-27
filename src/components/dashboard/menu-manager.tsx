@@ -50,6 +50,7 @@ import {
 } from "@/components/ui/select";
 import { formatMoney, parseMoneyToMinor } from "@/lib/money";
 import { cn } from "@/lib/utils";
+import { ImageUploadField } from "@/components/image-upload-field";
 
 export type ManagerItem = {
   id: string;
@@ -58,6 +59,7 @@ export type ManagerItem = {
   description: string | null;
   price: number;
   imageUrl: string | null;
+  imagePublicId: string | null;
   isVeg: boolean;
   isSpicy: boolean;
   isAvailable: boolean;
@@ -591,6 +593,7 @@ function ItemDialog({
   const [description, setDescription] = useState("");
   const [price, setPrice] = useState("");
   const [imageUrl, setImageUrl] = useState("");
+  const [imagePublicId, setImagePublicId] = useState<string | null>(null);
   const [isVeg, setIsVeg] = useState(true);
   const [isSpicy, setIsSpicy] = useState(false);
   const [isAvailable, setIsAvailable] = useState(true);
@@ -605,6 +608,7 @@ function ItemDialog({
     setDescription("");
     setPrice("");
     setImageUrl("");
+    setImagePublicId(null);
     setIsVeg(true);
     setIsSpicy(false);
     setIsAvailable(true);
@@ -620,6 +624,7 @@ function ItemDialog({
       setDescription(item.description ?? "");
       setPrice((item.price / 100).toString());
       setImageUrl(item.imageUrl ?? "");
+      setImagePublicId(item.imagePublicId ?? null);
       setIsVeg(item.isVeg);
       setIsSpicy(item.isSpicy);
       setIsAvailable(item.isAvailable);
@@ -659,6 +664,7 @@ function ItemDialog({
             description: description.trim() || null,
             price: minor,
             imageUrl: imageUrl.trim() || null,
+            imagePublicId: imagePublicId || null,
             isVeg,
             isSpicy,
             isAvailable,
@@ -759,19 +765,14 @@ function ItemDialog({
             </div>
           </div>
 
-          <div className="space-y-2">
-            <Label htmlFor="item-image">Photo URL (optional)</Label>
-            <Input
-              id="item-image"
-              value={imageUrl}
-              onChange={(event) => setImageUrl(event.target.value)}
-              placeholder="https://…"
-              className="h-11 text-base"
-            />
-            <p className="text-xs text-muted-foreground">
-              Paste a link to a photo of the dish. Leave blank to show its initial.
-            </p>
-          </div>
+          <ImageUploadField
+            kind="item"
+            value={imageUrl}
+            onChange={setImageUrl}
+            publicId={imagePublicId}
+            onPublicIdChange={setImagePublicId}
+            itemId={editing?.id}
+          />
 
           <div className="grid gap-3 rounded-xl border p-3 sm:grid-cols-3">
             <label className="flex items-center justify-between gap-2 text-sm">
