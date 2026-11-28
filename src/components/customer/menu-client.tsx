@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Flame, Loader2, Minus, Plus, ShoppingBag, UtensilsCrossed } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -17,6 +17,7 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet";
 import { formatMoney } from "@/lib/money";
+import { STATUS_META, type OrderStatus } from "@/lib/order-status";
 import { cn } from "@/lib/utils";
 
 export type CustomerRestaurant = {
@@ -51,6 +52,18 @@ export type CustomerCategory = {
   items: CustomerItem[];
 };
 
+export type ExistingOrder = {
+  id: string;
+  status: OrderStatus;
+  tableLabel: string;
+  customerName: string | null;
+  note: string | null;
+  subtotal: number;
+  tax: number;
+  total: number;
+  items: { id: string; name: string; price: number; quantity: number }[];
+};
+
 type Cart = Record<string, number>;
 
 export function MenuClient({
@@ -58,11 +71,15 @@ export function MenuClient({
   categories,
   table,
   acceptingOrders,
+  existingOrder = null,
+  canAddToOrder = false,
 }: {
   restaurant: CustomerRestaurant;
   categories: CustomerCategory[];
   table: { id: string; label: string; code: string } | null;
   acceptingOrders: boolean;
+  existingOrder?: ExistingOrder | null;
+  canAddToOrder?: boolean;
 }) {
   const router = useRouter();
   const storageKey = `tabled:cart:${restaurant.slug}`;
@@ -74,6 +91,12 @@ export function MenuClient({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [activeCategory, setActiveCategory] = useState(categories[0]?.id ?? "");
+  // When an existing order is locked (being prepared) the customer must
+  // explicitly choose to start a separate order before they can submit.
+  const [startedNewOrder, setStartedNewOrder] = useState(false);
+  const submitKeyRef = useRef<string | null>(null);
+
+  const addMode = Boolean(existingOrder) && canAddToOrder && !startedNewOrder;
 
   useEffect(() => {
     try {
@@ -92,6 +115,12 @@ export function MenuClient({
     if (!hydrated) return;
     window.localStorage.setItem(storageKey, JSON.stringify(cart));
   }, [cart, hydrated, storageKey]);
+
+  // A fresh cart means a fresh submission; reuse the same idempotency key only
+  // for retries of an unchanged cart (prevents accidental double adds).
+  useEffect(() => {
+    submitKeyRef.current = null;
+  }, [cart, addMode]);
 
   const itemMap = useMemo(() => {
     const map = new Map<string, CustomerItem>();
@@ -120,6 +149,15 @@ export function MenuClient({
   const tax = Math.round((subtotal * restaurant.taxPercent) / 100);
   const total = subtotal + tax;
 
+  const existingSubtotal = addMode ? (existingOrder?.subtotal ?? 0) : 0;
+  const combinedSubtotal = existingSubtotal + subtotal;
+  const combinedTax = Math.round(
+    (combinedSubtotal * restaurant.taxPercent) / 100,
+  );
+  const combinedTotal = combinedSubtotal + combinedTax;
+  const existingItemCount =
+    existingOrder?.items.reduce((sum, item) => sum + item.quantity, 0) ?? 0;
+
   function addItem(id: string) {
     setCart((current) => ({ ...current, [id]: (current[id] ?? 0) + 1 }));
   }
@@ -139,25 +177,45 @@ export function MenuClient({
       setError("This restaurant is not taking orders right now.");
       return;
     }
-    if (!table) {
+    if (!addMode && !table) {
       setError("Scan the QR code on your table to place an order.");
       return;
     }
     if (lines.length === 0) {
-      setError("Add at least one dish to your order.");
+      setError(
+        addMode
+          ? "Add at least one new dish to your order."
+          : "Add at least one dish to your order.",
+      );
       return;
     }
+    if (existingOrder && !canAddToOrder && !startedNewOrder) {
+      setError(
+        "This order is already being prepared. Choose “Place a new order” to start a separate order.",
+      );
+      return;
+    }
+
     setSubmitting(true);
     setError(null);
     try {
+      if (!submitKeyRef.current) {
+        submitKeyRef.current =
+          typeof crypto !== "undefined" && "randomUUID" in crypto
+            ? crypto.randomUUID()
+            : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+      }
+
       const response = await fetch("/api/public/orders", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           slug: restaurant.slug,
-          tableCode: table.code,
-          customerName: customerName.trim() || null,
-          note: note.trim() || null,
+          tableCode: table?.code ?? null,
+          customerName: addMode ? null : customerName.trim() || null,
+          note: addMode ? null : note.trim() || null,
+          orderId: addMode ? existingOrder?.id : null,
+          idempotencyKey: submitKeyRef.current,
           items: lines.map((line) => ({
             menuItemId: line.item.id,
             quantity: line.quantity,
@@ -173,6 +231,7 @@ export function MenuClient({
         setSubmitting(false);
         return;
       }
+      submitKeyRef.current = null;
       window.localStorage.removeItem(storageKey);
       setCart({});
       router.push(`/r/${restaurant.slug}/order/${data.orderId}`);
@@ -255,6 +314,51 @@ export function MenuClient({
           <p className="mt-4 text-sm leading-relaxed text-muted-foreground">
             {restaurant.description}
           </p>
+        )}
+
+        {existingOrder && addMode && (
+          <div className="mt-4 rounded-xl border border-brand/25 bg-brand-muted px-4 py-3 text-sm">
+            <p className="font-medium">
+              Adding to order #{existingOrder.id.slice(0, 6).toUpperCase()}
+            </p>
+            <p className="mt-0.5 text-muted-foreground">
+              {existingItemCount} {existingItemCount === 1 ? "item" : "items"} already
+              ordered ({formatMoney(existingOrder.total, restaurant.currency)}). New
+              dishes will be added to this same order — no need to re-enter your details.
+            </p>
+          </div>
+        )}
+
+        {existingOrder && !canAddToOrder && !startedNewOrder && (
+          <div className="mt-4 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+            <p className="font-medium">
+              Order #{existingOrder.id.slice(0, 6).toUpperCase()} is{" "}
+              {STATUS_META[existingOrder.status].label.toLowerCase()}
+            </p>
+            <p className="mt-0.5">
+              The kitchen has already started preparing it, so it can&apos;t be
+              changed. You can start a separate new order if you&apos;d like more.
+            </p>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setStartedNewOrder(true)}
+              className="mt-3 border-amber-400 bg-background text-amber-900 hover:bg-amber-100"
+            >
+              Place a new order
+            </Button>
+          </div>
+        )}
+
+        {existingOrder && startedNewOrder && (
+          <div className="mt-4 rounded-xl border bg-muted px-4 py-3 text-sm">
+            <p className="font-medium">Starting a new order</p>
+            <p className="mt-0.5 text-muted-foreground">
+              Your previous order #{existingOrder.id.slice(0, 6).toUpperCase()} stays
+              exactly as it is.
+            </p>
+          </div>
         )}
 
         {!acceptingOrders ? (
@@ -466,7 +570,8 @@ export function MenuClient({
             >
               <span className="inline-flex items-center gap-2">
                 <ShoppingBag className="size-4" aria-hidden />
-                View order · {itemCount} {itemCount === 1 ? "item" : "items"}
+                {addMode ? "Add items" : "View order"} · {itemCount}{" "}
+                {itemCount === 1 ? "item" : "items"}
               </span>
               <span className="tabular-nums">
                 {formatMoney(total, restaurant.currency)}
@@ -479,18 +584,54 @@ export function MenuClient({
       <Sheet open={sheetOpen} onOpenChange={setSheetOpen}>
         <SheetContent side="bottom" className="max-h-[90svh] gap-0 p-0">
           <SheetHeader className="border-b px-5 py-4">
-            <SheetTitle className="font-display text-xl">Your order</SheetTitle>
+            <SheetTitle className="font-display text-xl">
+              {addMode ? "Add more items" : "Your order"}
+            </SheetTitle>
             <SheetDescription>
-              {table
-                ? `Sending to the kitchen for ${table.label}.`
-                : "Scan your table's QR code to send this order."}
+              {addMode
+                ? `New dishes are added to order #${existingOrder?.id.slice(0, 6).toUpperCase()}.`
+                : table
+                  ? `Sending to the kitchen for ${table.label}.`
+                  : "Scan your table's QR code to send this order."}
             </SheetDescription>
           </SheetHeader>
 
           <div className="flex-1 overflow-y-auto px-5 py-4">
+            {addMode && existingOrder && existingOrder.items.length > 0 && (
+              <div className="mb-5 rounded-xl border bg-muted/40 p-3">
+                <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                  Already ordered
+                </p>
+                <ul className="mt-2 divide-y">
+                  {existingOrder.items.map((item) => (
+                    <li
+                      key={item.id}
+                      className="flex items-center gap-3 py-2 text-sm"
+                    >
+                      <span className="w-6 text-muted-foreground tabular-nums">
+                        {item.quantity}×
+                      </span>
+                      <span className="min-w-0 flex-1 truncate">{item.name}</span>
+                      <span className="tabular-nums text-muted-foreground">
+                        {formatMoney(item.price * item.quantity, restaurant.currency)}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
+            {addMode && (
+              <p className="mb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                New items
+              </p>
+            )}
+
             {lines.length === 0 ? (
               <p className="py-8 text-center text-sm text-muted-foreground">
-                Your order is empty. Add a dish from the menu.
+                {addMode
+                  ? "Nothing new yet. Add a dish from the menu to this order."
+                  : "Your order is empty. Add a dish from the menu."}
               </p>
             ) : (
               <ul className="divide-y">
@@ -531,7 +672,7 @@ export function MenuClient({
               </ul>
             )}
 
-            {lines.length > 0 && (
+            {lines.length > 0 && !addMode && (
               <div className="mt-6 space-y-4">
                 <div className="space-y-2">
                   <Label htmlFor="customer-name">Your name (optional)</Label>
@@ -562,24 +703,46 @@ export function MenuClient({
           <SheetFooter className="border-t bg-background px-5 pb-[max(1rem,env(safe-area-inset-bottom))] pt-4">
             <div className="w-full space-y-3">
               <div className="space-y-1.5 text-sm">
+                {addMode && (
+                  <>
+                    <div className="flex justify-between text-muted-foreground">
+                      <span>Already ordered</span>
+                      <span className="tabular-nums">
+                        {formatMoney(existingSubtotal, restaurant.currency)}
+                      </span>
+                    </div>
+                    <div className="flex justify-between text-muted-foreground">
+                      <span>New items</span>
+                      <span className="tabular-nums">
+                        {formatMoney(subtotal, restaurant.currency)}
+                      </span>
+                    </div>
+                  </>
+                )}
                 <div className="flex justify-between text-muted-foreground">
                   <span>Subtotal</span>
                   <span className="tabular-nums">
-                    {formatMoney(subtotal, restaurant.currency)}
+                    {formatMoney(
+                      addMode ? combinedSubtotal : subtotal,
+                      restaurant.currency,
+                    )}
                   </span>
                 </div>
                 {restaurant.taxPercent > 0 && (
                   <div className="flex justify-between text-muted-foreground">
                     <span>Tax ({restaurant.taxPercent}%)</span>
                     <span className="tabular-nums">
-                      {formatMoney(tax, restaurant.currency)}
+                      {formatMoney(addMode ? combinedTax : tax, restaurant.currency)}
                     </span>
                   </div>
                 )}
                 <div className="flex justify-between border-t pt-2 text-base font-semibold">
                   <span>Total</span>
                   <span className="tabular-nums">
-                    {formatMoney(total, restaurant.currency)}
+                    {formatMoney(
+                      addMode ? combinedTotal : total,
+                      restaurant.currency,
+                    )}
                   </span>
                 </div>
               </div>
@@ -596,7 +759,12 @@ export function MenuClient({
               <Button
                 type="button"
                 onClick={placeOrder}
-                disabled={submitting || lines.length === 0 || !acceptingOrders}
+                disabled={
+                  submitting ||
+                  lines.length === 0 ||
+                  !acceptingOrders ||
+                  Boolean(existingOrder && !canAddToOrder && !startedNewOrder)
+                }
                 className="h-12 w-full bg-brand text-brand-foreground hover:bg-brand/90"
               >
                 {submitting && <Loader2 className="size-4 animate-spin" aria-hidden />}
@@ -604,7 +772,11 @@ export function MenuClient({
                   ? "Sending to the kitchen…"
                   : !acceptingOrders
                     ? "Ordering paused"
-                    : `Place order · ${formatMoney(total, restaurant.currency)}`}
+                    : existingOrder && !canAddToOrder && !startedNewOrder
+                      ? "This order can no longer be changed"
+                      : addMode
+                        ? `Add to order · ${formatMoney(combinedTotal, restaurant.currency)}`
+                        : `Place order · ${formatMoney(total, restaurant.currency)}`}
               </Button>
               <p className="text-center text-xs text-muted-foreground">
                 Pay at the table after your meal.

@@ -43,6 +43,13 @@
       "when": 1795740277452,
       "tag": "0005_steady_senator_kelly",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1795846199539,
+      "tag": "0006_famous_hawkeye",
+      "breakpoints": true
     }
   ]
 }

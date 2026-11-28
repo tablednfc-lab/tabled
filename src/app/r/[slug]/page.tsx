@@ -25,11 +25,11 @@ export default async function RestaurantMenuPage({
   searchParams,
 }: {
   params: Promise<Params>;
-  searchParams: Promise<{ table?: string }>;
+  searchParams: Promise<{ table?: string; orderId?: string }>;
 }) {
   const { slug } = await params;
-  const { table } = await searchParams;
-  return <MenuScreen slug={slug} tableCode={table} />;
+  const { table, orderId } = await searchParams;
+  return <MenuScreen slug={slug} tableCode={table} orderId={orderId} />;
 }
 
 export const dynamic = "force-dynamic";

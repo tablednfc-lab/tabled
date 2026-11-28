@@ -210,6 +210,14 @@ export const orderItems = pgTable(
   (table) => [index("order_items_orderId_idx").on(table.orderId)],
 );
 
+export const orderRequests = pgTable("order_requests", {
+  key: text("key").primaryKey(),
+  orderId: text("order_id").references(() => orders.id, {
+    onDelete: "cascade",
+  }),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
 export const restaurantsRelations = relations(restaurants, ({ one, many }) => ({
   owner: one(user, {
     fields: [restaurants.ownerId],
@@ -301,3 +309,5 @@ export type Order = typeof orders.$inferSelect;
 export type NewOrder = typeof orders.$inferInsert;
 export type OrderItem = typeof orderItems.$inferSelect;
 export type NewOrderItem = typeof orderItems.$inferInsert;
+export type OrderRequest = typeof orderRequests.$inferSelect;
+export type NewOrderRequest = typeof orderRequests.$inferInsert;

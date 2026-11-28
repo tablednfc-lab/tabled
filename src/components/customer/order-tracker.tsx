@@ -82,6 +82,8 @@ export function OrderTracker({
   const menuHref = tableCode
     ? `/r/${order.restaurant.slug}/table/${tableCode}`
     : `/r/${order.restaurant.slug}`;
+  const addable = order.status === "pending";
+  const addMoreHref = `${menuHref}${menuHref.includes("?") ? "&" : "?"}orderId=${order.id}`;
   const currentIndex = STEPS.findIndex((step) => step.status === order.status);
   const isCancelled = order.status === "cancelled";
   const currency = order.restaurant.currency;
@@ -91,7 +93,7 @@ export function OrderTracker({
       <div className="mx-auto w-full max-w-lg px-4 py-6 sm:py-10">
         <div className="mb-6 flex items-center justify-between">
           <Link
-            href={menuHref}
+            href={addable ? addMoreHref : menuHref}
             className="inline-flex items-center gap-2 text-sm text-muted-foreground transition-colors hover:text-foreground"
           >
             <ArrowLeft className="size-4" aria-hidden /> Back to menu
@@ -234,9 +236,18 @@ export function OrderTracker({
               {refreshing ? "Refreshing…" : "Refresh status"}
             </Button>
             <Button asChild className="h-11 flex-1 bg-brand text-brand-foreground hover:bg-brand/90">
-              <Link href={menuHref}>Order more</Link>
+              <Link href={addable ? addMoreHref : menuHref}>
+                {addable ? "Add more items" : "Start a new order"}
+              </Link>
             </Button>
           </div>
+
+          {!addable && !isCancelled && (
+            <p className="mt-3 rounded-lg border bg-muted/50 px-3 py-2 text-center text-xs text-muted-foreground">
+              This order is already being prepared, so new items can&apos;t be added to
+              it. You can still start a separate order if you need more.
+            </p>
+          )}
           <p className="mt-3 text-center text-xs text-muted-foreground">
             Pay at the table when you are done.
           </p>
