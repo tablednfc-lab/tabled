@@ -6,7 +6,7 @@ import {
   uploadRestaurantImage,
   type UploadKind,
 } from "@/lib/cloudinary";
-import { eq } from "drizzle-orm";
+import { eq, and } from "drizzle-orm";
 import { menuItems, restaurants } from "@/lib/db/schema";
 
 export const dynamic = "force-dynamic";
@@ -75,15 +75,21 @@ export async function DELETE(request: Request) {
 
   if (body.kind === "logo" || body.kind === "cover") {
     const field = body.kind === "logo" ? "logoPublicId" : "coverPublicId";
+    const urlField = body.kind === "logo" ? "logoUrl" : "coverUrl";
     await db
       .update(restaurants)
-      .set({ [field]: null })
+      .set({ [field]: null, [urlField]: null })
       .where(eq(restaurants.id, restaurant.id));
   } else if (body.kind === "item" && body.itemId) {
     await db
       .update(menuItems)
-      .set({ imagePublicId: null })
-      .where(eq(menuItems.id, body.itemId));
+      .set({ imagePublicId: null, imageUrl: null })
+      .where(
+        and(
+          eq(menuItems.id, body.itemId),
+          eq(menuItems.restaurantId, restaurant.id),
+        ),
+      );
   }
 
   await deleteRestaurantImage(publicId);
