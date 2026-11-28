@@ -1,7 +1,7 @@
 import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/lib/db";
-import { orders } from "@/lib/db/schema";
+import { diningSessions, orders } from "@/lib/db/schema";
 import { apiError, requireApiRestaurant, requireApiUser } from "@/lib/api";
 import { isOrderStatus, ORDER_STATUSES } from "@/lib/order-status";
 
@@ -39,6 +39,18 @@ export async function PATCH(
       )
       .returning();
     if (!updated) return apiError("Order not found.", 404);
+
+    // Closing the bill frees the ordering code so the next customer starts fresh.
+    if (
+      updated.sessionId &&
+      (updated.status === "completed" || updated.status === "cancelled")
+    ) {
+      await db
+        .update(diningSessions)
+        .set({ status: "closed", closedAt: new Date() })
+        .where(eq(diningSessions.id, updated.sessionId));
+    }
+
     return Response.json({
       order: {
         id: updated.id,

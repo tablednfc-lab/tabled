@@ -43,6 +43,12 @@ export type TableWithQr = {
   code: string;
   link: string;
   qrDataUrl: string;
+  openSession: {
+    id: string;
+    code: string;
+    customerName: string | null;
+    createdAt: string;
+  } | null;
 };
 
 export function TablesManager({ tables }: { tables: TableWithQr[] }) {
@@ -54,6 +60,7 @@ export function TablesManager({ tables }: { tables: TableWithQr[] }) {
   const [editing, setEditing] = useState<TableWithQr | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<TableWithQr | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [codeBusy, setCodeBusy] = useState<string | null>(null);
 
   async function addTable(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -103,8 +110,7 @@ export function TablesManager({ tables }: { tables: TableWithQr[] }) {
     link.click();
   }
 
-  async function deleteTable() {
-    if (!deleteTarget) return;
+  async function deleteTable() {    if (!deleteTarget) return;
     setDeleting(true);
     try {
       const response = await fetch(`/api/tables/${deleteTarget.id}`, {
@@ -122,6 +128,60 @@ export function TablesManager({ tables }: { tables: TableWithQr[] }) {
       toast.error("We could not reach the server. Try again.");
     } finally {
       setDeleting(false);
+    }
+  }
+
+  async function generateCode(table: TableWithQr) {
+    setCodeBusy(table.id);
+    try {
+      const response = await fetch(`/api/tables/${table.id}/sessions`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({}),
+      });
+      const data = (await response.json()) as {
+        session?: { code: string };
+        error?: string;
+      };
+      if (!response.ok || !data.session) {
+        toast.error(data.error ?? "We could not create a code.");
+        return;
+      }
+      toast.success(`Code ${data.session.code} ready for ${table.label}.`);
+      router.refresh();
+    } catch {
+      toast.error("We could not reach the server. Try again.");
+    } finally {
+      setCodeBusy(null);
+    }
+  }
+
+  async function closeCode(sessionId: string) {
+    setCodeBusy(sessionId);
+    try {
+      const response = await fetch(`/api/sessions/${sessionId}/close`, {
+        method: "POST",
+      });
+      const data = (await response.json()) as { error?: string };
+      if (!response.ok) {
+        toast.error(data.error ?? "We could not close that bill.");
+        return;
+      }
+      toast.success("Bill closed. The code is no longer valid.");
+      router.refresh();
+    } catch {
+      toast.error("We could not reach the server. Try again.");
+    } finally {
+      setCodeBusy(null);
+    }
+  }
+
+  async function copyCode(code: string) {
+    try {
+      await navigator.clipboard.writeText(code);
+      toast.success("Ordering code copied.");
+    } catch {
+      toast.error("Could not copy. Read the code aloud instead.");
     }
   }
 
@@ -233,6 +293,61 @@ export function TablesManager({ tables }: { tables: TableWithQr[] }) {
                   <Download className="size-3.5" aria-hidden /> QR
                 </Button>
               </div>
+              <div className="mt-3 rounded-lg border bg-muted/30 p-3">
+                <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+                  Ordering code
+                </p>
+                {table.openSession ? (
+                  <>
+                    <div className="mt-1 flex items-center justify-between gap-2">
+                      <span className="font-mono text-xl tracking-[0.2em]">
+                        {table.openSession.code}
+                      </span>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => copyCode(table.openSession!.code)}
+                      >
+                        <Copy className="size-3.5" aria-hidden /> Copy
+                      </Button>
+                    </div>
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      Give this to the customer. Everything they order lands on one
+                      bill.
+                    </p>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="mt-2 text-destructive hover:text-destructive"
+                      onClick={() => closeCode(table.openSession!.id)}
+                      disabled={codeBusy === table.openSession.id}
+                    >
+                      {codeBusy === table.openSession.id && (
+                        <Loader2 className="size-3.5 animate-spin" aria-hidden />
+                      )}
+                      Close bill
+                    </Button>
+                  </>
+                ) : (
+                  <>
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      No active code. Generate one when you seat a customer.
+                    </p>
+                    <Button
+                      size="sm"
+                      className="mt-2 bg-brand text-brand-foreground hover:bg-brand/90"
+                      onClick={() => generateCode(table)}
+                      disabled={codeBusy === table.id}
+                    >
+                      {codeBusy === table.id && (
+                        <Loader2 className="size-3.5 animate-spin" aria-hidden />
+                      )}
+                      Generate code
+                    </Button>
+                  </>
+                )}
+              </div>
+
               <div className="mt-2 flex items-center justify-between border-t pt-2">
                 <Button
                   variant="ghost"

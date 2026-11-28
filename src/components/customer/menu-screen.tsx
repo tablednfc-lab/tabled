@@ -1,20 +1,13 @@
 import { notFound } from "next/navigation";
 import { MenuClient } from "@/components/customer/menu-client";
-import {
-  getOrderForRestaurant,
-  getRestaurantBySlug,
-  getTableByCode,
-} from "@/lib/menu-data";
-import { isOrderStatus } from "@/lib/order-status";
+import { getRestaurantBySlug, getTableByCode } from "@/lib/menu-data";
 
 export async function MenuScreen({
   slug,
   tableCode,
-  orderId,
 }: {
   slug: string;
   tableCode?: string;
-  orderId?: string;
 }) {
   const restaurant = await getRestaurantBySlug(slug);
   if (!restaurant) notFound();
@@ -23,10 +16,6 @@ export async function MenuScreen({
     ? await getTableByCode(restaurant.id, tableCode)
     : undefined;
   if (tableCode && !table) notFound();
-
-  const existingOrder = orderId
-    ? await getOrderForRestaurant(restaurant.id, orderId)
-    : undefined;
 
   const categories = restaurant.categories
     .filter((category) => category.items.length > 0)
@@ -64,31 +53,6 @@ export async function MenuScreen({
       categories={categories}
       acceptingOrders={restaurant.isActive}
       table={table ? { id: table.id, label: table.label, code: table.code } : null}
-      existingOrder={
-        existingOrder
-          ? {
-              id: existingOrder.id,
-              status: isOrderStatus(existingOrder.status)
-                ? existingOrder.status
-                : "pending",
-              tableLabel: existingOrder.tableLabel,
-              customerName: existingOrder.customerName,
-              note: existingOrder.note,
-              subtotal: existingOrder.subtotal,
-              tax: existingOrder.tax,
-              total: existingOrder.total,
-              items: existingOrder.items.map((item) => ({
-                id: item.id,
-                name: item.name,
-                price: item.price,
-                quantity: item.quantity,
-              })),
-            }
-          : null
-      }
-      canAddToOrder={
-        existingOrder ? existingOrder.status === "pending" : false
-      }
     />
   );
 }

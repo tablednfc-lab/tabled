@@ -2,11 +2,11 @@ import { and, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/lib/db";
 import {
+  diningSessions,
   menuItems,
   orderItems,
   orderRequests,
   orders,
-  restaurantTables,
   restaurants,
 } from "@/lib/db/schema";
 import { apiError } from "@/lib/api";
@@ -16,7 +16,8 @@ export const dynamic = "force-dynamic";
 
 const payloadSchema = z.object({
   slug: z.string().min(1),
-  tableCode: z.string().min(1).optional().nullable(),
+  sessionCode: z.string().trim().min(1).optional().nullable(),
+  orderId: z.string().min(1).optional().nullable(),
   customerName: z.string().trim().max(60).optional().nullable(),
   note: z.string().trim().max(300).optional().nullable(),
   items: z
@@ -28,12 +29,16 @@ const payloadSchema = z.object({
     )
     .min(1)
     .max(50),
-  orderId: z.string().min(1).optional().nullable(),
   idempotencyKey: z.string().trim().min(8).max(120).optional().nullable(),
 });
 
-// A customer may only add items while the kitchen has not started preparing.
-const ADDABLE_STATUSES = ["pending"] as const;
+class OrderError extends Error {
+  status: number;
+  constructor(message: string, status: number) {
+    super(message);
+    this.status = status;
+  }
+}
 
 export async function POST(request: Request) {
   let body: unknown;
@@ -48,7 +53,13 @@ export async function POST(request: Request) {
     return apiError("Your order is missing some details. Please try again.");
   }
   const payload = parsed.data;
-  const addingToOrder = Boolean(payload.orderId);
+
+  if (!payload.sessionCode && !payload.orderId) {
+    return apiError(
+      "Enter the ordering code from your table to place an order.",
+      400,
+    );
+  }
 
   try {
     const restaurant = await db.query.restaurants.findFirst({
@@ -66,29 +77,6 @@ export async function POST(request: Request) {
         "This restaurant is not accepting orders right now. Please ask a member of staff.",
         402,
       );
-    }
-
-    // A table is only required when starting a brand new order.
-    let table: typeof restaurantTables.$inferSelect | undefined;
-    if (!addingToOrder) {
-      if (!payload.tableCode) {
-        return apiError(
-          "Scan the QR code on your table to place an order.",
-          400,
-        );
-      }
-      table = await db.query.restaurantTables.findFirst({
-        where: and(
-          eq(restaurantTables.restaurantId, restaurant.id),
-          eq(restaurantTables.code, payload.tableCode),
-        ),
-      });
-      if (!table) {
-        return apiError(
-          "We could not match this table. Scan the QR code on your table again.",
-          404,
-        );
-      }
     }
 
     const quantities = new Map<string, number>();
@@ -122,7 +110,6 @@ export async function POST(request: Request) {
     const idempotencyKey = payload.idempotencyKey || null;
 
     const result = await db.transaction(async (tx) => {
-      // Claim the request key first so a repeated click cannot apply twice.
       if (idempotencyKey) {
         const claimed = await tx
           .insert(orderRequests)
@@ -136,19 +123,52 @@ export async function POST(request: Request) {
             .from(orderRequests)
             .where(eq(orderRequests.key, idempotencyKey))
             .limit(1);
-          return {
-            orderId: existing?.orderId ?? null,
-            duplicate: true as const,
-          };
+          return { orderId: existing?.orderId ?? null, duplicate: true as const };
         }
       }
 
-      let orderId: string;
-
-      if (payload.orderId) {
-        // Lock the row so concurrent additions serialise instead of clobbering.
-        const [existingOrder] = await tx
+      // Resolve the bill, holding a row lock so concurrent taps serialise.
+      let session: typeof diningSessions.$inferSelect | null = null;
+      if (payload.sessionCode) {
+        const [found] = await tx
           .select()
+          .from(diningSessions)
+          .where(
+            and(
+              eq(diningSessions.restaurantId, restaurant.id),
+              eq(
+                diningSessions.code,
+                payload.sessionCode.trim().toUpperCase(),
+              ),
+              eq(diningSessions.status, "open"),
+            ),
+          )
+          .for("update")
+          .limit(1);
+        if (!found) {
+          throw new OrderError(
+            "That ordering code is not valid or has already been closed. Ask a member of staff.",
+            404,
+          );
+        }
+        session = found;
+      }
+
+      let existingOrder:
+        | { id: string; status: string }
+        | null = null;
+
+      if (session) {
+        const [order] = await tx
+          .select({ id: orders.id, status: orders.status })
+          .from(orders)
+          .where(eq(orders.sessionId, session.id))
+          .for("update")
+          .limit(1);
+        existingOrder = order ?? null;
+      } else if (payload.orderId) {
+        const [order] = await tx
+          .select({ id: orders.id, status: orders.status })
           .from(orders)
           .where(
             and(
@@ -158,17 +178,23 @@ export async function POST(request: Request) {
           )
           .for("update")
           .limit(1);
+        if (!order) throw new OrderError("We could not find that order.", 404);
+        existingOrder = order;
+      }
 
-        if (!existingOrder) {
-          throw new OrderError("We could not find that order.", 404);
-        }
-        if (!ADDABLE_STATUSES.includes(existingOrder.status as "pending")) {
-          throw new OrderError(
-            "This order can no longer be changed because the kitchen has already started preparing it.",
-            409,
-          );
-        }
+      if (
+        existingOrder &&
+        (existingOrder.status === "completed" || existingOrder.status === "cancelled")
+      ) {
+        throw new OrderError(
+          "This bill has already been closed. Ask a member of staff for a new code.",
+          409,
+        );
+      }
 
+      let orderId: string;
+
+      if (existingOrder) {
         const currentItems = await tx
           .select()
           .from(orderItems)
@@ -215,6 +241,14 @@ export async function POST(request: Request) {
 
         orderId = existingOrder.id;
       } else {
+        // First order on this code — create the single bill for the session.
+        if (!session) {
+          throw new OrderError(
+            "That ordering code is not valid. Ask a member of staff.",
+            404,
+          );
+        }
+
         const subtotal = priced.reduce(
           (sum, line) => sum + line.item.price * line.quantity,
           0,
@@ -226,9 +260,10 @@ export async function POST(request: Request) {
           .insert(orders)
           .values({
             restaurantId: restaurant.id,
-            tableId: table!.id,
-            tableLabel: table!.label,
-            customerName: payload.customerName || null,
+            sessionId: session.id,
+            tableId: session.tableId,
+            tableLabel: session.tableLabel,
+            customerName: session.customerName || payload.customerName || null,
             note: payload.note || null,
             status: "pending",
             subtotal,
@@ -267,23 +302,12 @@ export async function POST(request: Request) {
       );
     }
 
-    return Response.json(
-      { orderId: result.orderId, duplicate: result.duplicate },
-      { status: addingToOrder ? 200 : 201 },
-    );
+    return Response.json({ orderId: result.orderId, duplicate: result.duplicate });
   } catch (error) {
     if (error instanceof OrderError) {
       return apiError(error.message, error.status);
     }
     console.error("Failed to place order", error);
     return apiError("Something went wrong while placing your order. Please try again.", 500);
-  }
-}
-
-class OrderError extends Error {
-  status: number;
-  constructor(message: string, status: number) {
-    super(message);
-    this.status = status;
   }
 }

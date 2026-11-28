@@ -1,9 +1,9 @@
 import type { Metadata } from "next";
 import { headers } from "next/headers";
-import { asc, eq } from "drizzle-orm";
+import { and, asc, eq } from "drizzle-orm";
 import QRCode from "qrcode";
 import { db } from "@/lib/db";
-import { restaurantTables } from "@/lib/db/schema";
+import { diningSessions, restaurantTables } from "@/lib/db/schema";
 import { requireRestaurant } from "@/lib/session";
 import { TablesManager, type TableWithQr } from "@/components/dashboard/tables-manager";
 
@@ -26,6 +26,21 @@ export default async function TablesPage() {
     orderBy: [asc(restaurantTables.createdAt)],
   });
 
+  const openSessions = await db.query.diningSessions.findMany({
+    where: and(
+      eq(diningSessions.restaurantId, restaurant.id),
+      eq(diningSessions.status, "open"),
+    ),
+    orderBy: [asc(diningSessions.createdAt)],
+  });
+
+  const sessionByTable = new Map<string, (typeof openSessions)[number]>();
+  for (const session of openSessions) {
+    if (session.tableId && !sessionByTable.has(session.tableId)) {
+      sessionByTable.set(session.tableId, session);
+    }
+  }
+
   const withQr: TableWithQr[] = await Promise.all(
     tables.map(async (table) => {
       const link = `${baseUrl}/q/${table.id}`;
@@ -34,12 +49,21 @@ export default async function TablesPage() {
         width: 320,
         color: { dark: "#1c1917", light: "#ffffff" },
       });
+      const session = sessionByTable.get(table.id);
       return {
         id: table.id,
         label: table.label,
         code: table.code,
         link,
         qrDataUrl,
+        openSession: session
+          ? {
+              id: session.id,
+              code: session.code,
+              customerName: session.customerName,
+              createdAt: session.createdAt.toISOString(),
+            }
+          : null,
       };
     }),
   );

@@ -22,14 +22,11 @@ export async function generateMetadata({
 
 export default async function TableMenuPage({
   params,
-  searchParams,
 }: {
   params: Promise<Params>;
-  searchParams: Promise<{ orderId?: string }>;
 }) {
   const { slug, code } = await params;
-  const { orderId } = await searchParams;
-  return <MenuScreen slug={slug} tableCode={code} orderId={orderId} />;
+  return <MenuScreen slug={slug} tableCode={code} />;
 }
 
 export const dynamic = "force-dynamic";

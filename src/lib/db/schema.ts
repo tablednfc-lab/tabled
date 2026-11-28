@@ -163,6 +163,30 @@ export const restaurantTables = pgTable(
   ],
 );
 
+export const diningSessions = pgTable(
+  "dining_sessions",
+  {
+    id: id(),
+    restaurantId: text("restaurant_id")
+      .notNull()
+      .references(() => restaurants.id, { onDelete: "cascade" }),
+    tableId: text("table_id").references(() => restaurantTables.id, {
+      onDelete: "set null",
+    }),
+    tableLabel: text("table_label").notNull(),
+    code: text("code").notNull(),
+    status: text("status").notNull().default("open"),
+    customerName: text("customer_name"),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    closedAt: timestamp("closed_at"),
+  },
+  (table) => [
+    uniqueIndex("dining_sessions_code_idx").on(table.restaurantId, table.code),
+    index("dining_sessions_restaurantId_idx").on(table.restaurantId),
+    index("dining_sessions_tableId_idx").on(table.tableId),
+  ],
+);
+
 export const orders = pgTable(
   "orders",
   {
@@ -170,6 +194,9 @@ export const orders = pgTable(
     restaurantId: text("restaurant_id")
       .notNull()
       .references(() => restaurants.id, { onDelete: "cascade" }),
+    sessionId: text("session_id").references(() => diningSessions.id, {
+      onDelete: "set null",
+    }),
     tableId: text("table_id").references(() => restaurantTables.id, {
       onDelete: "set null",
     }),
@@ -270,6 +297,22 @@ export const restaurantTablesRelations = relations(
       references: [restaurants.id],
     }),
     orders: many(orders),
+    sessions: many(diningSessions),
+  }),
+);
+
+export const diningSessionsRelations = relations(
+  diningSessions,
+  ({ one, many }) => ({
+    restaurant: one(restaurants, {
+      fields: [diningSessions.restaurantId],
+      references: [restaurants.id],
+    }),
+    table: one(restaurantTables, {
+      fields: [diningSessions.tableId],
+      references: [restaurantTables.id],
+    }),
+    orders: many(orders),
   }),
 );
 
@@ -277,6 +320,10 @@ export const ordersRelations = relations(orders, ({ one, many }) => ({
   restaurant: one(restaurants, {
     fields: [orders.restaurantId],
     references: [restaurants.id],
+  }),
+  session: one(diningSessions, {
+    fields: [orders.sessionId],
+    references: [diningSessions.id],
   }),
   table: one(restaurantTables, {
     fields: [orders.tableId],
@@ -311,3 +358,5 @@ export type OrderItem = typeof orderItems.$inferSelect;
 export type NewOrderItem = typeof orderItems.$inferInsert;
 export type OrderRequest = typeof orderRequests.$inferSelect;
 export type NewOrderRequest = typeof orderRequests.$inferInsert;
+export type DiningSession = typeof diningSessions.$inferSelect;
+export type NewDiningSession = typeof diningSessions.$inferInsert;
