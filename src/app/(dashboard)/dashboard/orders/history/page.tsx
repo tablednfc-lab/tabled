@@ -7,6 +7,7 @@ import { orders } from "@/lib/db/schema";
 import { requireRestaurant } from "@/lib/session";
 import { isOrderStatus } from "@/lib/order-status";
 import { formatMoney } from "@/lib/money";
+import { isPaymentMethod, PAYMENT_META } from "@/lib/payment";
 import { OrderStatusBadge } from "@/components/order-status-badge";
 import { Button } from "@/components/ui/button";
 
@@ -142,32 +143,61 @@ export default async function OrderHistoryPage() {
                 </tr>
               </thead>
               <tbody>
-                {rows.map((order) => (
-                  <tr key={order.id} className="border-b last:border-0">
-                    <td className="px-4 py-3 font-medium">{order.tableLabel}</td>
-                    <td className="px-4 py-3">
-                      <p className="font-mono text-xs text-muted-foreground">
-                        #{order.id.slice(0, 5).toUpperCase()}
-                      </p>
-                      <p className="mt-0.5 max-w-[18rem] truncate text-xs text-muted-foreground">
-                        {order.items
-                          .map((item) => `${item.quantity}× ${item.name}`)
-                          .join(", ")}
-                      </p>
-                    </td>
-                    <td className="hidden px-4 py-3 text-muted-foreground sm:table-cell">
-                      {dateFormatter.format(order.createdAt)}
-                    </td>
-                    <td className="px-4 py-3">
-                      <OrderStatusBadge
-                        status={isOrderStatus(order.status) ? order.status : "pending"}
-                      />
-                    </td>
-                    <td className="px-4 py-3 text-right font-semibold tabular-nums">
-                      {formatMoney(order.total, restaurant.currency)}
-                    </td>
-                  </tr>
-                ))}
+                {rows.map((order) => {
+                  const payment = isPaymentMethod(order.paymentMethod)
+                    ? PAYMENT_META[order.paymentMethod]
+                    : null;
+                  const status = isOrderStatus(order.status)
+                    ? order.status
+                    : "pending";
+                  return (
+                    <tr key={order.id} className="border-b last:border-0">
+                      <td className="px-4 py-3 font-medium">{order.tableLabel}</td>
+                      <td className="px-4 py-3">
+                        <p className="font-mono text-xs text-muted-foreground">
+                          #{order.id.slice(0, 5).toUpperCase()}
+                        </p>
+                        <p className="mt-0.5 max-w-[18rem] truncate text-xs text-muted-foreground">
+                          {order.items
+                            .map((item) => `${item.quantity}× ${item.name}`)
+                            .join(", ")}
+                        </p>
+                        {status === "completed" && (
+                          <Link
+                            href={`/dashboard/orders/${order.id}/bill`}
+                            className="mt-1 inline-block text-xs font-medium text-brand hover:underline"
+                          >
+                            View bill
+                          </Link>
+                        )}
+                      </td>
+                      <td className="hidden px-4 py-3 text-muted-foreground sm:table-cell">
+                        {dateFormatter.format(order.createdAt)}
+                      </td>
+                      <td className="px-4 py-3">
+                        <div className="flex flex-col items-start gap-1">
+                          <OrderStatusBadge status={status} />
+                          {payment ? (
+                            <span
+                              className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-medium ${payment.className}`}
+                            >
+                              {payment.label}
+                            </span>
+                          ) : (
+                            status === "completed" && (
+                              <span className="text-[10px] text-amber-700">
+                                Not marked paid
+                              </span>
+                            )
+                          )}
+                        </div>
+                      </td>
+                      <td className="px-4 py-3 text-right font-semibold tabular-nums">
+                        {formatMoney(order.total, restaurant.currency)}
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </section>

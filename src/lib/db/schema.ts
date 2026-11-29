@@ -205,6 +205,8 @@ export const orders = pgTable(
     subtotal: integer("subtotal").notNull(),
     tax: integer("tax").notNull().default(0),
     total: integer("total").notNull(),
+    paymentMethod: text("payment_method"),
+    paidAt: timestamp("paid_at"),
     createdAt: timestamp("created_at").defaultNow().notNull(),
     updatedAt: timestamp("updated_at")
       .defaultNow()

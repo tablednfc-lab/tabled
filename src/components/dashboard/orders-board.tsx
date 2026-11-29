@@ -2,14 +2,19 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   Armchair,
+  Banknote,
+  Bell,
   LayoutList,
   Loader2,
   Receipt,
   RefreshCw,
+  Smartphone,
   Volume2,
   VolumeX,
+  X,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -25,6 +30,14 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
@@ -36,6 +49,7 @@ import {
   NEXT_STATUS_LABEL,
   type OrderStatus,
 } from "@/lib/order-status";
+import { PAYMENT_META, type PaymentMethod } from "@/lib/payment";
 import { cn } from "@/lib/utils";
 
 export type BoardOrder = {
@@ -47,9 +61,30 @@ export type BoardOrder = {
   subtotal: number;
   tax: number;
   total: number;
+  paymentMethod?: string | null;
   createdAt: string;
+  updatedAt?: string;
   items: { id: string; name: string; price: number; quantity: number }[];
 };
+
+type BoardAlert = {
+  id: string;
+  orderId: string;
+  kind: "new" | "update";
+  tableLabel: string;
+  total: number;
+  itemCount: number;
+  at: number;
+};
+
+/** Changes whenever the guest adds or removes dishes (not when staff change status). */
+function orderSignature(order: BoardOrder) {
+  const items = order.items
+    .map((item) => `${item.id}:${item.quantity}`)
+    .sort()
+    .join(",");
+  return `${order.total}|${items}`;
+}
 
 const COLUMNS: { status: OrderStatus; title: string; hint: string }[] = [
   { status: "pending", title: "New", hint: "Accept these first" },
@@ -81,6 +116,7 @@ export function OrdersBoard({
   currency: string;
   initialOrders: BoardOrder[];
 }) {
+  const router = useRouter();
   const [orders, setOrders] = useState(initialOrders);
   const [view, setView] = useState<"board" | "table">("board");
   const [refreshing, setRefreshing] = useState(false);
@@ -90,9 +126,16 @@ export function OrdersBoard({
   const [cancelTarget, setCancelTarget] = useState<BoardOrder | null>(null);
   const [cancelling, setCancelling] = useState(false);
   const [now, setNow] = useState(() => Date.now());
+  const [alerts, setAlerts] = useState<BoardAlert[]>([]);
+  const [highlight, setHighlight] = useState<Record<string, number>>({});
+  const [paymentTarget, setPaymentTarget] = useState<BoardOrder | null>(null);
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("cash");
+  const [completing, setCompleting] = useState(false);
 
   const audioRef = useRef<AudioContext | null>(null);
-  const knownIds = useRef(new Set(initialOrders.map((order) => order.id)));
+  const signatures = useRef(
+    new Map(initialOrders.map((order) => [order.id, orderSignature(order)])),
+  );
   const firstLoad = useRef(true);
   const soundRef = useRef(true);
 
@@ -110,6 +153,37 @@ export function OrdersBoard({
     return () => window.clearInterval(interval);
   }, []);
 
+  // Browsers block audio until the user interacts. Resume the audio context on
+  // the first click/tap anywhere so the alert chime can actually be heard.
+  useEffect(() => {
+    const unlock = () => {
+      const context = audioRef.current;
+      if (context && context.state === "suspended") void context.resume();
+    };
+    window.addEventListener("pointerdown", unlock);
+    return () => window.removeEventListener("pointerdown", unlock);
+  }, []);
+
+  const flashOrders = useCallback((ids: string[]) => {
+    if (ids.length === 0) return;
+    const until = Date.now() + 15000;
+    setHighlight((prev) => {
+      const next = { ...prev };
+      for (const id of ids) next[id] = until;
+      return next;
+    });
+    window.setTimeout(() => {
+      setHighlight((prev) => {
+        const next = { ...prev };
+        const current = Date.now();
+        for (const id of ids) {
+          if ((next[id] ?? 0) <= current) delete next[id];
+        }
+        return next;
+      });
+    }, 15300);
+  }, []);
+
   const playChime = useCallback(() => {
     try {
       const context =
@@ -119,19 +193,29 @@ export function OrdersBoard({
             .webkitAudioContext)();
       audioRef.current = context;
       if (context.state === "suspended") void context.resume();
-      const now = context.currentTime;
-      [880, 1174].forEach((frequency, index) => {
+      const start = context.currentTime;
+      // Loud, insistent three-burst alarm so staff never miss a new order.
+      const pattern = [
+        { at: 0, frequency: 988 },
+        { at: 0.16, frequency: 1319 },
+        { at: 0.42, frequency: 988 },
+        { at: 0.58, frequency: 1319 },
+        { at: 0.84, frequency: 988 },
+        { at: 1.0, frequency: 1319 },
+      ];
+      for (const note of pattern) {
         const oscillator = context.createOscillator();
         const gain = context.createGain();
-        oscillator.type = "sine";
-        oscillator.frequency.value = frequency;
-        gain.gain.setValueAtTime(0.0001, now + index * 0.18);
-        gain.gain.exponentialRampToValueAtTime(0.18, now + index * 0.18 + 0.02);
-        gain.gain.exponentialRampToValueAtTime(0.0001, now + index * 0.18 + 0.22);
+        oscillator.type = "triangle";
+        oscillator.frequency.value = note.frequency;
+        const begin = start + note.at;
+        gain.gain.setValueAtTime(0.0001, begin);
+        gain.gain.exponentialRampToValueAtTime(0.6, begin + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.0001, begin + 0.15);
         oscillator.connect(gain).connect(context.destination);
-        oscillator.start(now + index * 0.18);
-        oscillator.stop(now + index * 0.18 + 0.24);
-      });
+        oscillator.start(begin);
+        oscillator.stop(begin + 0.17);
+      }
     } catch {
       // Audio is a nice-to-have; the board still works without it.
     }
@@ -154,24 +238,65 @@ export function OrdersBoard({
       }
       const incoming = data.orders;
       if (!firstLoad.current) {
-        const fresh = incoming.filter((order) => !knownIds.current.has(order.id));
-        if (fresh.length > 0) {
+        const events: BoardAlert[] = [];
+        for (const order of incoming) {
+          const signature = orderSignature(order);
+          const previous = signatures.current.get(order.id);
+          const itemCount = order.items.reduce(
+            (sum, item) => sum + item.quantity,
+            0,
+          );
+          if (!previous) {
+            events.push({
+              id: `${order.id}-${Date.now()}-new`,
+              orderId: order.id,
+              kind: "new",
+              tableLabel: order.tableLabel,
+              total: order.total,
+              itemCount,
+              at: Date.now(),
+            });
+          } else if (previous !== signature) {
+            events.push({
+              id: `${order.id}-${Date.now()}-update`,
+              orderId: order.id,
+              kind: "update",
+              tableLabel: order.tableLabel,
+              total: order.total,
+              itemCount,
+              at: Date.now(),
+            });
+          }
+        }
+
+        if (events.length > 0) {
           if (soundRef.current) playChime();
-          const first = fresh[0];
+          setAlerts(events);
+          flashOrders(events.map((event) => event.orderId));
+
+          const first = events[0];
+          const moreItems = events.some((event) => event.kind === "update");
           toast.success(
-            fresh.length === 1
-              ? `New order from ${first.tableLabel}`
-              : `${fresh.length} new orders arrived`,
+            events.length === 1
+              ? first.kind === "new"
+                ? `New order from ${first.tableLabel}`
+                : `More items added · ${first.tableLabel}`
+              : `${events.length} order updates arrived`,
             {
               description:
-                fresh.length === 1
-                  ? `${first.items.length} ${first.items.length === 1 ? "item" : "items"} · ${formatMoney(first.total, currency)}`
-                  : "Open the board to accept them.",
+                events.length === 1
+                  ? `${first.itemCount} ${first.itemCount === 1 ? "item" : "items"} · ${formatMoney(first.total, currency)}`
+                  : moreItems
+                    ? "Guests added dishes to their bills. Open the board to check."
+                    : "Open the board to accept them.",
+              duration: 12000,
             },
           );
         }
       }
-      incoming.forEach((order) => knownIds.current.add(order.id));
+      incoming.forEach((order) =>
+        signatures.current.set(order.id, orderSignature(order)),
+      );
       firstLoad.current = false;
       setOrders(incoming);
       setNow(Date.now());
@@ -187,21 +312,35 @@ export function OrdersBoard({
     return () => window.clearInterval(interval);
   }, [refresh]);
 
-  async function setStatus(order: BoardOrder, status: OrderStatus) {
+  async function setStatus(
+    order: BoardOrder,
+    status: OrderStatus,
+    options?: { paymentMethod?: PaymentMethod; silent?: boolean },
+  ) {
     setBusyId(order.id);
     try {
       const response = await fetch(`/api/orders/${order.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ status }),
+        body: JSON.stringify({
+          status,
+          ...(options?.paymentMethod
+            ? { paymentMethod: options.paymentMethod }
+            : {}),
+        }),
       });
       const data = (await response.json()) as { error?: string };
       if (!response.ok) {
         toast.error(data.error ?? "We could not update the order.");
-        return;
+        return false;
       }
       if (status === "completed" || status === "cancelled") {
         setOrders((current) => current.filter((entry) => entry.id !== order.id));
+        setHighlight((prev) => {
+          const next = { ...prev };
+          delete next[order.id];
+          return next;
+        });
       } else {
         setOrders((current) =>
           current.map((entry) =>
@@ -210,11 +349,44 @@ export function OrdersBoard({
         );
       }
       if (status === "cancelled") toast.success("Order cancelled.");
+      if (status === "completed" && !options?.silent) {
+        toast.success("Bill completed", {
+          description: `${order.tableLabel} · ${formatMoney(order.total, currency)} · ${PAYMENT_META[options?.paymentMethod ?? "cash"].label}`,
+          action: {
+            label: "View bill",
+            onClick: () => router.push(`/dashboard/orders/${order.id}/bill`),
+          },
+          duration: 15000,
+        });
+      }
+      return true;
     } catch {
       toast.error("We could not reach the server. Try again.");
+      return false;
     } finally {
       setBusyId(null);
     }
+  }
+
+  function handleAdvance(order: BoardOrder) {
+    const next = NEXT_STATUS[order.status];
+    if (!next) return;
+    if (next === "completed") {
+      setPaymentMethod("cash");
+      setPaymentTarget(order);
+      return;
+    }
+    void setStatus(order, next);
+  }
+
+  async function confirmComplete() {
+    if (!paymentTarget) return;
+    setCompleting(true);
+    const ok = await setStatus(paymentTarget, "completed", {
+      paymentMethod,
+    });
+    setCompleting(false);
+    if (ok) setPaymentTarget(null);
   }
 
   function toggleSound() {
@@ -255,12 +427,16 @@ export function OrdersBoard({
 
   function renderOrderCard(order: BoardOrder) {
     const next = NEXT_STATUS[order.status];
+    const isHighlighted = Boolean(highlight[order.id]);
+    const alert = alerts.find((entry) => entry.orderId === order.id);
     return (
       <article
         key={order.id}
         className={cn(
-          "rounded-xl border bg-card p-4 shadow-sm",
+          "rounded-xl border bg-card p-4 shadow-sm transition-all",
           order.status === "pending" && "border-brand/40",
+          isHighlighted &&
+            "animate-pulse border-2 border-amber-400 bg-amber-50 shadow-lg ring-4 ring-amber-200",
         )}
       >
         <div className="flex items-start justify-between gap-2">
@@ -275,25 +451,38 @@ export function OrdersBoard({
               {order.customerName ? ` · ${order.customerName}` : ""}
             </p>
           </div>
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                aria-label={`Actions for order from ${order.tableLabel}`}
+          <div className="flex items-center gap-2">
+            {alert && (
+              <span
+                className={cn(
+                  "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-white",
+                  alert.kind === "new" ? "bg-amber-500" : "bg-rose-500",
+                )}
               >
-                <span className="text-lg leading-none">⋯</span>
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
-              <DropdownMenuItem
-                variant="destructive"
-                onSelect={() => setCancelTarget(order)}
-              >
-                Cancel order
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
+                <Bell className="size-3" aria-hidden />
+                {alert.kind === "new" ? "New" : "More items"}
+              </span>
+            )}
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label={`Actions for order from ${order.tableLabel}`}
+                >
+                  <span className="text-lg leading-none">⋯</span>
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                <DropdownMenuItem
+                  variant="destructive"
+                  onSelect={() => setCancelTarget(order)}
+                >
+                  Cancel order
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </div>
         </div>
 
         <ul className="mt-3 space-y-1 text-sm">
@@ -327,7 +516,7 @@ export function OrdersBoard({
 
         {next && (
           <Button
-            onClick={() => setStatus(order, next)}
+            onClick={() => handleAdvance(order)}
             disabled={busyId === order.id}
             className="mt-3 h-10 w-full bg-brand text-brand-foreground hover:bg-brand/90"
           >
@@ -439,6 +628,74 @@ export function OrdersBoard({
           className="rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive"
         >
           {error}
+        </div>
+      )}
+
+      {alerts.length > 0 && (
+        <div
+          role="alert"
+          aria-live="assertive"
+          className="rounded-xl border-2 border-amber-400 bg-amber-50 p-4 shadow-lg"
+        >
+          <div className="flex items-start justify-between gap-3">
+            <div className="flex items-start gap-3">
+              <span className="relative mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-full bg-amber-500 text-white">
+                <span className="absolute inline-flex size-full animate-ping rounded-full bg-amber-400 opacity-60" />
+                <Bell className="relative size-5" aria-hidden />
+              </span>
+              <div>
+                <p className="font-semibold text-amber-950">
+                  {alerts.length === 1
+                    ? alerts[0].kind === "new"
+                      ? `New order · ${alerts[0].tableLabel}`
+                      : `More items added · ${alerts[0].tableLabel}`
+                    : `${alerts.length} new updates`}
+                </p>
+                <p className="text-sm text-amber-800">
+                  {alerts.length === 1
+                    ? `${alerts[0].itemCount} ${alerts[0].itemCount === 1 ? "item" : "items"} · ${formatMoney(alerts[0].total, currency)} · just now`
+                    : alerts
+                        .slice(0, 4)
+                        .map(
+                          (entry) =>
+                            `${entry.tableLabel} ${entry.kind === "new" ? "ordered" : "added items"}`,
+                        )
+                        .join(" · ")}
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-1">
+              <Button
+                size="sm"
+                variant="outline"
+                className="h-8 border-amber-300 bg-white/70"
+                onClick={() => {
+                  const target = alerts[0];
+                  if (target) {
+                    setHighlight((prev) => {
+                      const next = { ...prev };
+                      delete next[target.orderId];
+                      return next;
+                    });
+                  }
+                  setAlerts((current) => current.slice(1));
+                }}
+              >
+                Dismiss
+              </Button>
+              <Button
+                size="icon-sm"
+                variant="ghost"
+                aria-label="Dismiss all alerts"
+                onClick={() => {
+                  setAlerts([]);
+                  setHighlight({});
+                }}
+              >
+                <X className="size-4" aria-hidden />
+              </Button>
+            </div>
+          </div>
         </div>
       )}
 
@@ -557,6 +814,98 @@ export function OrdersBoard({
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      <Dialog
+        open={Boolean(paymentTarget)}
+        onOpenChange={(open) => {
+          if (!open && !completing) setPaymentTarget(null);
+        }}
+      >
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Complete bill · {paymentTarget?.tableLabel}</DialogTitle>
+            <DialogDescription>
+              How did the guest pay? This is saved on the bill you can print
+              afterwards.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-2">
+            {(["cash", "online"] as const).map((method) => {
+              const meta = PAYMENT_META[method];
+              const selected = paymentMethod === method;
+              return (
+                <button
+                  key={method}
+                  type="button"
+                  onClick={() => setPaymentMethod(method)}
+                  aria-pressed={selected}
+                  className={cn(
+                    "flex w-full items-center gap-3 rounded-xl border p-3 text-left transition-colors",
+                    selected
+                      ? "border-brand bg-brand-muted ring-2 ring-brand/40"
+                      : "hover:bg-muted/50",
+                  )}
+                >
+                  <span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-background text-brand shadow-sm">
+                    {method === "cash" ? (
+                      <Banknote className="size-5" aria-hidden />
+                    ) : (
+                      <Smartphone className="size-5" aria-hidden />
+                    )}
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-sm font-medium">{meta.label}</span>
+                    <span className="block text-xs text-muted-foreground">
+                      {meta.description}
+                    </span>
+                  </span>
+                  <span
+                    className={cn(
+                      "size-4 rounded-full border-2",
+                      selected
+                        ? "border-brand bg-brand"
+                        : "border-muted-foreground/40",
+                    )}
+                    aria-hidden
+                  />
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="flex items-center justify-between rounded-lg bg-muted/60 px-3 py-2 text-sm">
+            <span className="text-muted-foreground">Bill total</span>
+            <span className="font-semibold tabular-nums">
+              {paymentTarget
+                ? formatMoney(paymentTarget.total, currency)
+                : formatMoney(0, currency)}
+            </span>
+          </div>
+
+          <DialogFooter>
+            <Button
+              variant="outline"
+              onClick={() => setPaymentTarget(null)}
+              disabled={completing}
+            >
+              Cancel
+            </Button>
+            <Button
+              onClick={confirmComplete}
+              disabled={completing}
+              className="bg-brand text-brand-foreground hover:bg-brand/90"
+            >
+              {completing && (
+                <Loader2 className="size-4 animate-spin" aria-hidden />
+              )}
+              {completing
+                ? "Completing…"
+                : `Mark paid · ${PAYMENT_META[paymentMethod].label}`}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

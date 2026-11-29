@@ -31,6 +31,7 @@ export default async function OrdersPage() {
     tax: order.tax,
     total: order.total,
     createdAt: order.createdAt.toISOString(),
+    updatedAt: order.updatedAt.toISOString(),
     items: order.items.map((item) => ({
       id: item.id,
       name: item.name,

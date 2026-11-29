@@ -40,7 +40,9 @@ export async function GET(request: Request) {
         subtotal: order.subtotal,
         tax: order.tax,
         total: order.total,
+        paymentMethod: order.paymentMethod,
         createdAt: order.createdAt.toISOString(),
+        updatedAt: order.updatedAt.toISOString(),
         items: order.items.map((item) => ({
           id: item.id,
           name: item.name,

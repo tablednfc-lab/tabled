@@ -64,6 +64,13 @@
       "when": 1795939321679,
       "tag": "0008_busy_chat",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1795940084909,
+      "tag": "0009_faulty_red_hulk",
+      "breakpoints": true
     }
   ]
 }
