@@ -7,6 +7,7 @@ import {
   orderItems,
   orderRequests,
   orders,
+  restaurantTables,
   restaurants,
 } from "@/lib/db/schema";
 import { apiError } from "@/lib/api";
@@ -16,8 +17,7 @@ export const dynamic = "force-dynamic";
 
 const payloadSchema = z.object({
   slug: z.string().min(1),
-  sessionCode: z.string().trim().min(1).optional().nullable(),
-  orderId: z.string().min(1).optional().nullable(),
+  tableCode: z.string().min(1),
   customerName: z.string().trim().max(60).optional().nullable(),
   note: z.string().trim().max(300).optional().nullable(),
   items: z
@@ -54,13 +54,6 @@ export async function POST(request: Request) {
   }
   const payload = parsed.data;
 
-  if (!payload.sessionCode && !payload.orderId) {
-    return apiError(
-      "Enter the ordering code from your table to place an order.",
-      400,
-    );
-  }
-
   try {
     const restaurant = await db.query.restaurants.findFirst({
       where: and(
@@ -76,6 +69,19 @@ export async function POST(request: Request) {
       return apiError(
         "This restaurant is not accepting orders right now. Please ask a member of staff.",
         402,
+      );
+    }
+
+    const table = await db.query.restaurantTables.findFirst({
+      where: and(
+        eq(restaurantTables.restaurantId, restaurant.id),
+        eq(restaurantTables.code, payload.tableCode),
+      ),
+    });
+    if (!table) {
+      return apiError(
+        "We could not match this table. Scan the QR code on your table again.",
+        404,
       );
     }
 
@@ -127,67 +133,41 @@ export async function POST(request: Request) {
         }
       }
 
-      // Resolve the bill, holding a row lock so concurrent taps serialise.
-      let session: typeof diningSessions.$inferSelect | null = null;
-      if (payload.sessionCode) {
-        const [found] = await tx
-          .select()
-          .from(diningSessions)
-          .where(
-            and(
-              eq(diningSessions.restaurantId, restaurant.id),
-              eq(
-                diningSessions.code,
-                payload.sessionCode.trim().toUpperCase(),
-              ),
-              eq(diningSessions.status, "open"),
-            ),
-          )
-          .for("update")
-          .limit(1);
-        if (!found) {
-          throw new OrderError(
-            "That ordering code is not valid or has already been closed. Ask a member of staff.",
-            404,
-          );
-        }
-        session = found;
+      // Find the open seating for this table. Ordering must be switched on by
+      // staff first — that is what keeps a customer's items on one bill.
+      const [session] = await tx
+        .select()
+        .from(diningSessions)
+        .where(
+          and(
+            eq(diningSessions.restaurantId, restaurant.id),
+            eq(diningSessions.tableId, table.id),
+            eq(diningSessions.status, "open"),
+          ),
+        )
+        .for("update")
+        .limit(1);
+
+      if (!session) {
+        throw new OrderError(
+          "Ordering is closed for this table. Please ask a member of staff to turn it on.",
+          409,
+        );
       }
 
-      let existingOrder:
-        | { id: string; status: string }
-        | null = null;
-
-      if (session) {
-        const [order] = await tx
-          .select({ id: orders.id, status: orders.status })
-          .from(orders)
-          .where(eq(orders.sessionId, session.id))
-          .for("update")
-          .limit(1);
-        existingOrder = order ?? null;
-      } else if (payload.orderId) {
-        const [order] = await tx
-          .select({ id: orders.id, status: orders.status })
-          .from(orders)
-          .where(
-            and(
-              eq(orders.id, payload.orderId),
-              eq(orders.restaurantId, restaurant.id),
-            ),
-          )
-          .for("update")
-          .limit(1);
-        if (!order) throw new OrderError("We could not find that order.", 404);
-        existingOrder = order;
-      }
+      const [existingOrder] = await tx
+        .select({ id: orders.id, status: orders.status })
+        .from(orders)
+        .where(eq(orders.sessionId, session.id))
+        .for("update")
+        .limit(1);
 
       if (
         existingOrder &&
         (existingOrder.status === "completed" || existingOrder.status === "cancelled")
       ) {
         throw new OrderError(
-          "This bill has already been closed. Ask a member of staff for a new code.",
+          "This bill has already been closed. Ask a member of staff for help.",
           409,
         );
       }
@@ -241,14 +221,6 @@ export async function POST(request: Request) {
 
         orderId = existingOrder.id;
       } else {
-        // First order on this code — create the single bill for the session.
-        if (!session) {
-          throw new OrderError(
-            "That ordering code is not valid. Ask a member of staff.",
-            404,
-          );
-        }
-
         const subtotal = priced.reduce(
           (sum, line) => sum + line.item.price * line.quantity,
           0,
@@ -261,9 +233,9 @@ export async function POST(request: Request) {
           .values({
             restaurantId: restaurant.id,
             sessionId: session.id,
-            tableId: session.tableId,
-            tableLabel: session.tableLabel,
-            customerName: session.customerName || payload.customerName || null,
+            tableId: table.id,
+            tableLabel: table.label,
+            customerName: payload.customerName || null,
             note: payload.note || null,
             status: "pending",
             subtotal,

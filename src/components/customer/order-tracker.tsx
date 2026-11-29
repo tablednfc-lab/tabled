@@ -241,7 +241,7 @@ export function OrderTracker({
 
           {!addable && (
             <p className="mt-3 rounded-lg border bg-muted/50 px-3 py-2 text-center text-xs text-muted-foreground">
-              This bill is closed. Ask a member of staff for a new ordering code when
+              This bill is closed. Ask a member of staff to start a new bill when
               you&apos;re ready to order again.
             </p>
           )}

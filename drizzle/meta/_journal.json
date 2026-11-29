@@ -57,6 +57,13 @@
       "when": 1795847076928,
       "tag": "0007_nifty_stature",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1795939321679,
+      "tag": "0008_busy_chat",
+      "breakpoints": true
     }
   ]
 }

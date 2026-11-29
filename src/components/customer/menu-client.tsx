@@ -1,10 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   Flame,
-  KeyRound,
   Loader2,
   Minus,
   Plus,
@@ -59,60 +58,33 @@ export type CustomerCategory = {
   items: CustomerItem[];
 };
 
-type Cart = Record<string, number>;
-
-type BillLine = { id: string; name: string; price: number; quantity: number };
-
-type Bill = {
-  code: string;
-  tableLabel: string;
-  orderId: string | null;
-  items: BillLine[];
+export type ExistingBill = {
+  orderId: string;
+  items: { id: string; name: string; price: number; quantity: number }[];
   subtotal: number;
   tax: number;
   total: number;
 };
 
-type UnlockResponse = {
-  session?: { id: string; code: string; tableLabel: string; status: string };
-  order?: {
-    id: string;
-    items: BillLine[];
-    subtotal: number;
-    tax: number;
-    total: number;
-  } | null;
-  error?: string;
-};
-
-function toBill(data: UnlockResponse): Bill | null {
-  if (!data.session) return null;
-  return {
-    code: data.session.code,
-    tableLabel: data.session.tableLabel,
-    orderId: data.order?.id ?? null,
-    items: data.order?.items ?? [],
-    subtotal: data.order?.subtotal ?? 0,
-    tax: data.order?.tax ?? 0,
-    total: data.order?.total ?? 0,
-  };
-}
+type Cart = Record<string, number>;
 
 export function MenuClient({
   restaurant,
   categories,
   table,
   acceptingOrders,
+  orderingOpen = false,
+  existingBill = null,
 }: {
   restaurant: CustomerRestaurant;
   categories: CustomerCategory[];
   table: { id: string; label: string; code: string } | null;
   acceptingOrders: boolean;
+  orderingOpen?: boolean;
+  existingBill?: ExistingBill | null;
 }) {
   const router = useRouter();
   const storageKey = `tabled:cart:${restaurant.slug}`;
-  const sessionKey = `tabled:session:${restaurant.slug}`;
-
   const [cart, setCart] = useState<Cart>({});
   const [hydrated, setHydrated] = useState(false);
   const [sheetOpen, setSheetOpen] = useState(false);
@@ -121,55 +93,9 @@ export function MenuClient({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [activeCategory, setActiveCategory] = useState(categories[0]?.id ?? "");
-
-  const [bill, setBill] = useState<Bill | null>(null);
-  const [codeInput, setCodeInput] = useState("");
-  const [unlocking, setUnlocking] = useState(false);
-  const [codeError, setCodeError] = useState<string | null>(null);
-
   const submitKeyRef = useRef<string | null>(null);
 
-  const unlockWith = useCallback(
-    async (code: string, opts?: { silent?: boolean }) => {
-      if (!opts?.silent) {
-        setUnlocking(true);
-        setCodeError(null);
-      }
-      try {
-        const response = await fetch("/api/public/sessions/unlock", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ slug: restaurant.slug, code }),
-        });
-        const data = (await response.json()) as UnlockResponse;
-        if (!response.ok || !data.session) {
-          window.localStorage.removeItem(sessionKey);
-          if (!opts?.silent) {
-            setCodeError(data.error ?? "That code did not work. Check it and try again.");
-          }
-          return false;
-        }
-        window.localStorage.setItem(sessionKey, data.session.code);
-        setBill(toBill(data));
-        setCodeInput("");
-        return true;
-      } catch {
-        if (!opts?.silent) {
-          setCodeError("We could not reach the restaurant. Check your connection.");
-        }
-        return false;
-      } finally {
-        if (!opts?.silent) setUnlocking(false);
-      }
-    },
-    [restaurant.slug, sessionKey],
-  );
-
-  // Restore an already-unlocked bill after a refresh or returning to the menu.
-  useEffect(() => {
-    const stored = window.localStorage.getItem(sessionKey);
-    if (stored) void unlockWith(stored, { silent: true });
-  }, [sessionKey, unlockWith]);
+  const canOrder = acceptingOrders && Boolean(table) && orderingOpen;
 
   useEffect(() => {
     try {
@@ -220,14 +146,15 @@ export function MenuClient({
   const tax = Math.round((subtotal * restaurant.taxPercent) / 100);
   const total = subtotal + tax;
 
-  const billSubtotal = bill?.subtotal ?? 0;
+  const billSubtotal = existingBill?.subtotal ?? 0;
   const combinedSubtotal = billSubtotal + subtotal;
   const combinedTax = Math.round(
     (combinedSubtotal * restaurant.taxPercent) / 100,
   );
   const combinedTotal = combinedSubtotal + combinedTax;
-  const billItemCount = bill?.items.reduce((sum, item) => sum + item.quantity, 0) ?? 0;
-  const tableLabel = bill?.tableLabel ?? table?.label ?? null;
+  const billItemCount =
+    existingBill?.items.reduce((sum, item) => sum + item.quantity, 0) ?? 0;
+  const tableLabel = table?.label ?? null;
 
   function addItem(id: string) {
     setCart((current) => ({ ...current, [id]: (current[id] ?? 0) + 1 }));
@@ -248,9 +175,12 @@ export function MenuClient({
       setError("This restaurant is not taking orders right now.");
       return;
     }
-    if (!bill) {
-      setError("Enter your ordering code to place this order.");
-      setSheetOpen(true);
+    if (!table) {
+      setError("Scan the QR code on your table to place an order.");
+      return;
+    }
+    if (!orderingOpen) {
+      setError("Ordering is closed for this table. Please ask a member of staff.");
       return;
     }
     if (lines.length === 0) {
@@ -273,7 +203,7 @@ export function MenuClient({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           slug: restaurant.slug,
-          sessionCode: bill.code,
+          tableCode: table.code,
           customerName: customerName.trim() || null,
           note: note.trim() || null,
           idempotencyKey: submitKeyRef.current,
@@ -300,11 +230,6 @@ export function MenuClient({
       setError("We could not reach the restaurant. Check your connection and try again.");
       setSubmitting(false);
     }
-  }
-
-  function openSheet() {
-    setSheetOpen(true);
-    if (bill) void unlockWith(bill.code, { silent: true });
   }
 
   const hasItems = itemCount > 0;
@@ -375,82 +300,54 @@ export function MenuClient({
           </p>
         )}
 
-        {/* Ordering code gate: a staff-provided code unlocks ordering and ties
-            every order to a single bill. */}
-        {acceptingOrders && (
-          <div className="mt-4 rounded-xl border bg-card px-4 py-3 text-sm">
-            {bill ? (
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="min-w-0">
-                  <p className="inline-flex items-center gap-1.5 font-medium">
-                    <KeyRound className="size-4 text-brand" aria-hidden />
-                    Ordering unlocked · code {bill.code}
-                  </p>
-                  <p className="mt-0.5 text-muted-foreground">
-                    {billItemCount > 0
-                      ? `${billItemCount} ${billItemCount === 1 ? "item" : "items"} on your bill · ${formatMoney(bill.total, restaurant.currency)} so far`
-                      : "Nothing on your bill yet. Add dishes below."}
-                  </p>
-                </div>
-                {bill.orderId && (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() =>
-                      router.push(`/r/${restaurant.slug}/order/${bill.orderId}`)
-                    }
-                  >
-                    View bill
-                  </Button>
-                )}
-              </div>
-            ) : (
-              <div>
-                <p className="inline-flex items-center gap-1.5 font-medium">
-                  <KeyRound className="size-4 text-brand" aria-hidden />
-                  Enter your ordering code
-                </p>
-                <p className="mt-0.5 text-muted-foreground">
-                  A member of staff will give you a code. Enter it to start your bill.
-                </p>
-                <div className="mt-2 flex gap-2">
-                  <Input
-                    value={codeInput}
-                    onChange={(event) => setCodeInput(event.target.value.toUpperCase())}
-                    onKeyDown={(event) => {
-                      if (event.key === "Enter") void unlockWith(codeInput.trim());
-                    }}
-                    placeholder="e.g. K7F2QD"
-                    className="h-11 flex-1 font-mono text-base tracking-widest"
-                    aria-label="Ordering code"
-                  />
-                  <Button
-                    type="button"
-                    onClick={() => void unlockWith(codeInput.trim())}
-                    disabled={unlocking || codeInput.trim().length < 3}
-                    className="h-11 bg-brand text-brand-foreground hover:bg-brand/90"
-                  >
-                    {unlocking && <Loader2 className="size-4 animate-spin" aria-hidden />}
-                    Unlock
-                  </Button>
-                </div>
-                {codeError && (
-                  <p role="alert" className="mt-2 text-sm text-destructive">
-                    {codeError}
-                  </p>
-                )}
-              </div>
-            )}
-          </div>
-        )}
-
-        {!acceptingOrders && (
+        {!acceptingOrders ? (
           <div className="mt-4 rounded-xl border bg-muted px-4 py-3 text-sm">
             <p className="font-medium">Not taking orders right now</p>
             <p className="mt-0.5 text-muted-foreground">
               You can browse the menu. Please ask a member of staff when you are ready
               to order.
+            </p>
+          </div>
+        ) : !table ? (
+          <div className="mt-4 rounded-xl border border-brand/25 bg-brand-muted px-4 py-3 text-sm">
+            <p className="font-medium">Ready to order?</p>
+            <p className="mt-0.5 text-muted-foreground">
+              Scan the QR code on your table and your order will go straight to the
+              kitchen.
+            </p>
+          </div>
+        ) : orderingOpen ? (
+          <div className="mt-4 rounded-xl border border-brand/25 bg-brand-muted px-4 py-3 text-sm">
+            <p className="font-medium">
+              {existingBill
+                ? `Adding to your bill · ${tableLabel}`
+                : `Ordering is open · ${tableLabel}`}
+            </p>
+            <p className="mt-0.5 text-muted-foreground">
+              {existingBill
+                ? `${billItemCount} ${billItemCount === 1 ? "item" : "items"} already on your bill (${formatMoney(existingBill.total, restaurant.currency)}). New dishes are added to the same bill.`
+                : "Add dishes below. Everything you order stays on one bill."}
+            </p>
+            {existingBill && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="mt-2"
+                onClick={() =>
+                  router.push(`/r/${restaurant.slug}/order/${existingBill.orderId}`)
+                }
+              >
+                View bill
+              </Button>
+            )}
+          </div>
+        ) : (
+          <div className="mt-4 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+            <p className="font-medium">Ordering is closed for this table</p>
+            <p className="mt-0.5">
+              Please ask a member of staff to turn on ordering for {tableLabel} so you
+              can place your order.
             </p>
           </div>
         )}
@@ -578,7 +475,7 @@ export function MenuClient({
                                   </div>
                                 )}
                               </div>
-                              {item.isAvailable && acceptingOrders && (
+                              {item.isAvailable && canOrder && (
                                 <div className="absolute -bottom-3 left-1/2 z-10 -translate-x-1/2">
                                   {quantity > 0 ? (
                                     <div className="flex items-center gap-1 rounded-full border bg-background px-1 py-0.5 shadow-sm">
@@ -632,12 +529,12 @@ export function MenuClient({
           <div className="mx-auto w-full max-w-3xl px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3">
             <Button
               type="button"
-              onClick={openSheet}
+              onClick={() => setSheetOpen(true)}
               className="h-12 w-full justify-between bg-brand px-5 text-brand-foreground hover:bg-brand/90"
             >
               <span className="inline-flex items-center gap-2">
                 <ShoppingBag className="size-4" aria-hidden />
-                {bill?.orderId ? "Add to bill" : "View order"} · {itemCount}{" "}
+                {existingBill ? "Add to bill" : "View order"} · {itemCount}{" "}
                 {itemCount === 1 ? "item" : "items"}
               </span>
               <span className="tabular-nums">
@@ -652,61 +549,23 @@ export function MenuClient({
         <SheetContent side="bottom" className="max-h-[90svh] gap-0 p-0">
           <SheetHeader className="border-b px-5 py-4">
             <SheetTitle className="font-display text-xl">
-              {bill?.orderId ? "Your bill" : "Your order"}
+              {existingBill ? "Your bill" : "Your order"}
             </SheetTitle>
             <SheetDescription>
-              {bill
-                ? `${bill.tableLabel} · code ${bill.code}. New dishes are added to the same bill.`
-                : "Enter your ordering code to send this to the kitchen."}
+              {table
+                ? `${table.label} · new dishes are added to the same bill.`
+                : "Scan your table's QR code to send this order."}
             </SheetDescription>
           </SheetHeader>
 
           <div className="flex-1 overflow-y-auto px-5 py-4">
-            {!bill && (
-              <div className="mb-5 rounded-xl border bg-muted/40 p-3">
-                <p className="inline-flex items-center gap-1.5 text-sm font-medium">
-                  <KeyRound className="size-4 text-brand" aria-hidden />
-                  Enter your ordering code
-                </p>
-                <p className="mt-0.5 text-xs text-muted-foreground">
-                  A member of staff will give you the code for your table.
-                </p>
-                <div className="mt-2 flex gap-2">
-                  <Input
-                    value={codeInput}
-                    onChange={(event) => setCodeInput(event.target.value.toUpperCase())}
-                    onKeyDown={(event) => {
-                      if (event.key === "Enter") void unlockWith(codeInput.trim());
-                    }}
-                    placeholder="e.g. K7F2QD"
-                    className="h-11 flex-1 font-mono text-base tracking-widest"
-                    aria-label="Ordering code"
-                  />
-                  <Button
-                    type="button"
-                    onClick={() => void unlockWith(codeInput.trim())}
-                    disabled={unlocking || codeInput.trim().length < 3}
-                    className="h-11 bg-brand text-brand-foreground hover:bg-brand/90"
-                  >
-                    {unlocking && <Loader2 className="size-4 animate-spin" aria-hidden />}
-                    Unlock
-                  </Button>
-                </div>
-                {codeError && (
-                  <p role="alert" className="mt-2 text-sm text-destructive">
-                    {codeError}
-                  </p>
-                )}
-              </div>
-            )}
-
-            {bill && bill.items.length > 0 && (
+            {existingBill && existingBill.items.length > 0 && (
               <div className="mb-5 rounded-xl border bg-muted/40 p-3">
                 <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
                   On your bill
                 </p>
                 <ul className="mt-2 divide-y">
-                  {bill.items.map((item) => (
+                  {existingBill.items.map((item) => (
                     <li key={item.id} className="flex items-center gap-3 py-2 text-sm">
                       <span className="w-6 text-muted-foreground tabular-nums">
                         {item.quantity}×
@@ -721,7 +580,7 @@ export function MenuClient({
               </div>
             )}
 
-            {bill && (
+            {existingBill && (
               <p className="mb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
                 New items
               </p>
@@ -729,9 +588,9 @@ export function MenuClient({
 
             {lines.length === 0 ? (
               <p className="py-8 text-center text-sm text-muted-foreground">
-                {bill
+                {existingBill
                   ? "Nothing new yet. Add a dish from the menu to this bill."
-                  : "Add a dish from the menu to start your order."}
+                  : "Your order is empty. Add a dish from the menu."}
               </p>
             ) : (
               <ul className="divide-y">
@@ -803,7 +662,7 @@ export function MenuClient({
           <SheetFooter className="border-t bg-background px-5 pb-[max(1rem,env(safe-area-inset-bottom))] pt-4">
             <div className="w-full space-y-3">
               <div className="space-y-1.5 text-sm">
-                {bill && bill.items.length > 0 && (
+                {existingBill && existingBill.items.length > 0 && (
                   <>
                     <div className="flex justify-between text-muted-foreground">
                       <span>On your bill</span>
@@ -853,7 +712,7 @@ export function MenuClient({
               <Button
                 type="button"
                 onClick={placeOrder}
-                disabled={submitting || lines.length === 0 || !acceptingOrders || !bill}
+                disabled={submitting || lines.length === 0 || !canOrder}
                 className="h-12 w-full bg-brand text-brand-foreground hover:bg-brand/90"
               >
                 {submitting && <Loader2 className="size-4 animate-spin" aria-hidden />}
@@ -861,11 +720,11 @@ export function MenuClient({
                   ? "Sending to the kitchen…"
                   : !acceptingOrders
                     ? "Ordering paused"
-                    : !bill
-                      ? "Enter code to order"
-                      : bill.orderId
+                    : !orderingOpen
+                      ? "Ask staff to open ordering"
+                      : existingBill
                         ? `Add to bill · ${formatMoney(combinedTotal, restaurant.currency)}`
-                        : `Place order · ${formatMoney(combinedTotal, restaurant.currency)}`}
+                        : `Place order · ${formatMoney(total, restaurant.currency)}`}
               </Button>
               <p className="text-center text-xs text-muted-foreground">
                 Pay at the table after your meal. Everything you order stays on one bill.

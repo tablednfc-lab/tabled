@@ -59,7 +59,6 @@ export default async function TablesPage() {
         openSession: session
           ? {
               id: session.id,
-              code: session.code,
               customerName: session.customerName,
               createdAt: session.createdAt.toISOString(),
             }
