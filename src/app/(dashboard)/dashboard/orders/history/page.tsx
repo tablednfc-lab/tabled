@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { and, desc, eq } from "drizzle-orm";
-import { ArrowLeft, Armchair, Receipt } from "lucide-react";
+import { desc, eq } from "drizzle-orm";
+import { ArrowLeft, Armchair, Banknote, Receipt, Smartphone } from "lucide-react";
 import { db } from "@/lib/db";
 import { orders } from "@/lib/db/schema";
 import { requireRestaurant } from "@/lib/session";
@@ -49,6 +49,17 @@ export default async function OrderHistoryPage() {
   const totalRevenue = rows
     .filter((order) => order.status !== "cancelled")
     .reduce((sum, order) => sum + order.total, 0);
+
+  const paidTotals = rows.reduce(
+    (totals, order) => {
+      if (order.status === "cancelled") return totals;
+      if (order.paymentMethod === "cash") totals.cash += order.total;
+      else if (order.paymentMethod === "online") totals.online += order.total;
+      else totals.unpaid += order.total;
+      return totals;
+    },
+    { cash: 0, online: 0, unpaid: 0 },
+  );
 
   return (
     <div className="space-y-6">
@@ -100,6 +111,33 @@ export default async function OrderHistoryPage() {
             </div>
           </div>
 
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="flex items-center gap-3 rounded-xl border border-emerald-200 bg-emerald-50 p-4">
+              <span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-emerald-100 text-emerald-700">
+                <Banknote className="size-5" aria-hidden />
+              </span>
+              <div>
+                <p className="text-xs font-medium text-emerald-800">
+                  Paid in cash
+                </p>
+                <p className="font-display text-xl tabular-nums text-emerald-900">
+                  {formatMoney(paidTotals.cash, restaurant.currency)}
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-3 rounded-xl border border-blue-200 bg-blue-50 p-4">
+              <span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-blue-100 text-blue-700">
+                <Smartphone className="size-5" aria-hidden />
+              </span>
+              <div>
+                <p className="text-xs font-medium text-blue-800">Paid online</p>
+                <p className="font-display text-xl tabular-nums text-blue-900">
+                  {formatMoney(paidTotals.online, restaurant.currency)}
+                </p>
+              </div>
+            </div>
+          </div>
+
           <section aria-label="Totals by table">
             <h2 className="mb-3 text-sm font-semibold">By table</h2>
             <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
@@ -139,6 +177,7 @@ export default async function OrderHistoryPage() {
                     Placed
                   </th>
                   <th className="px-4 py-2.5 font-medium">Status</th>
+                  <th className="px-4 py-2.5 font-medium">Payment</th>
                   <th className="px-4 py-2.5 text-right font-medium">Total</th>
                 </tr>
               </thead>
@@ -175,22 +214,23 @@ export default async function OrderHistoryPage() {
                         {dateFormatter.format(order.createdAt)}
                       </td>
                       <td className="px-4 py-3">
-                        <div className="flex flex-col items-start gap-1">
-                          <OrderStatusBadge status={status} />
-                          {payment ? (
-                            <span
-                              className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-medium ${payment.className}`}
-                            >
-                              {payment.label}
-                            </span>
-                          ) : (
-                            status === "completed" && (
-                              <span className="text-[10px] text-amber-700">
-                                Not marked paid
-                              </span>
-                            )
-                          )}
-                        </div>
+                        <OrderStatusBadge status={status} />
+                      </td>
+                      <td className="px-4 py-3">
+                        {payment ? (
+                          <span
+                            className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-medium ${payment.className}`}
+                          >
+                            {order.paymentMethod === "cash" ? (
+                              <Banknote className="size-3.5" aria-hidden />
+                            ) : (
+                              <Smartphone className="size-3.5" aria-hidden />
+                            )}
+                            {payment.label}
+                          </span>
+                        ) : (
+                          <span className="text-xs text-muted-foreground">—</span>
+                        )}
                       </td>
                       <td className="px-4 py-3 text-right font-semibold tabular-nums">
                         {formatMoney(order.total, restaurant.currency)}
