@@ -3,6 +3,7 @@ import {
   boolean,
   index,
   integer,
+  jsonb,
   pgTable,
   text,
   timestamp,
@@ -36,6 +37,8 @@ export const restaurants = pgTable(
     taxPercent: integer("tax_percent").notNull().default(0),
     theme: text("theme").notNull().default("ember"),
     isActive: boolean("is_active").notNull().default(true),
+    acceptTakeaway: boolean("accept_takeaway").notNull().default(false),
+    acceptDelivery: boolean("accept_delivery").notNull().default(false),
     createdAt: timestamp("created_at").defaultNow().notNull(),
     updatedAt: timestamp("updated_at")
       .defaultNow()
@@ -199,7 +202,10 @@ export const orders = pgTable(
       onDelete: "set null",
     }),
     tableLabel: text("table_label").notNull(),
+    orderType: text("order_type").notNull().default("dine-in"),
     customerName: text("customer_name"),
+    customerPhone: text("customer_phone"),
+    deliveryAddress: text("delivery_address"),
     note: text("note"),
     status: text("status").notNull().default("pending"),
     subtotal: integer("subtotal").notNull(),
@@ -244,6 +250,65 @@ export const orderRequests = pgTable("order_requests", {
   }),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
+
+export const printerSettings = pgTable(
+  "printer_settings",
+  {
+    id: id(),
+    restaurantId: text("restaurant_id")
+      .notNull()
+      .references(() => restaurants.id, { onDelete: "cascade" }),
+    enabled: boolean("enabled").notNull().default(false),
+    paperWidth: text("paper_width").notNull().default("80"),
+    connectionType: text("connection_type").notNull().default("browser"),
+    printerName: text("printer_name"),
+    model: text("model"),
+    host: text("host"),
+    port: integer("port"),
+    tokenHash: text("token_hash"),
+    tokenHint: text("token_hint"),
+    status: text("status").notNull().default("unconfigured"),
+    lastSeenAt: timestamp("last_seen_at"),
+    lastError: text("last_error"),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at")
+      .defaultNow()
+      .$onUpdate(() => new Date())
+      .notNull(),
+  },
+  (table) => [
+    uniqueIndex("printer_settings_restaurantId_idx").on(table.restaurantId),
+  ],
+);
+
+export const printJobs = pgTable(
+  "print_jobs",
+  {
+    id: id(),
+    restaurantId: text("restaurant_id")
+      .notNull()
+      .references(() => restaurants.id, { onDelete: "cascade" }),
+    orderId: text("order_id").references(() => orders.id, {
+      onDelete: "cascade",
+    }),
+    kotType: text("kot_type").notNull().default("new"),
+    kind: text("kind").notNull().default("kot"),
+    dedupeKey: text("dedupe_key").notNull(),
+    snapshot: jsonb("snapshot").notNull(),
+    status: text("status").notNull().default("pending"),
+    attempts: integer("attempts").notNull().default(0),
+    lastError: text("last_error"),
+    claimedAt: timestamp("claimed_at"),
+    printedAt: timestamp("printed_at"),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex("print_jobs_dedupeKey_idx").on(table.dedupeKey),
+    index("print_jobs_restaurantId_idx").on(table.restaurantId),
+    index("print_jobs_status_idx").on(table.status),
+    index("print_jobs_orderId_idx").on(table.orderId),
+  ],
+);
 
 export const restaurantsRelations = relations(restaurants, ({ one, many }) => ({
   owner: one(user, {

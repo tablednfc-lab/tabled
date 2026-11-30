@@ -84,6 +84,8 @@ export async function MenuScreen({
       }}
       categories={categories}
       acceptingOrders={restaurant.isActive}
+      acceptTakeaway={restaurant.acceptTakeaway}
+      acceptDelivery={restaurant.acceptDelivery}
       table={table ? { id: table.id, label: table.label, code: table.code } : null}
       orderingOpen={orderingOpen}
       existingBill={existingBill}

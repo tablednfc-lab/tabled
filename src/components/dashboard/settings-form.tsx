@@ -38,6 +38,8 @@ export type SettingsRestaurant = {
   taxPercent: number;
   theme: string;
   isActive: boolean;
+  acceptTakeaway: boolean;
+  acceptDelivery: boolean;
 };
 
 export function SettingsForm({ restaurant }: { restaurant: SettingsRestaurant }) {
@@ -55,6 +57,8 @@ export function SettingsForm({ restaurant }: { restaurant: SettingsRestaurant })
     taxPercent: String(restaurant.taxPercent),
     theme: restaurant.theme,
     isActive: restaurant.isActive,
+    acceptTakeaway: restaurant.acceptTakeaway,
+    acceptDelivery: restaurant.acceptDelivery,
   });
   const [errors, setErrors] = useState<{ name?: string; slug?: string; form?: string }>(
     {},
@@ -102,6 +106,8 @@ export function SettingsForm({ restaurant }: { restaurant: SettingsRestaurant })
             ? Math.min(Math.max(Math.round(tax), 0), 30)
             : 0,
           isActive: form.isActive,
+          acceptTakeaway: form.acceptTakeaway,
+          acceptDelivery: form.acceptDelivery,
           theme: form.theme,
         }),
       });
@@ -280,6 +286,32 @@ export function SettingsForm({ restaurant }: { restaurant: SettingsRestaurant })
               checked={form.isActive}
               onCheckedChange={(checked) => update("isActive", checked)}
               aria-label="Accept new orders"
+            />
+          </div>
+          <div className="flex items-center justify-between gap-4 rounded-lg border p-3">
+            <div>
+              <p className="text-sm font-medium">Takeaway orders</p>
+              <p className="text-xs text-muted-foreground">
+                Let guests order takeaway from your public menu (no table needed).
+              </p>
+            </div>
+            <Switch
+              checked={form.acceptTakeaway}
+              onCheckedChange={(checked) => update("acceptTakeaway", checked)}
+              aria-label="Accept takeaway orders"
+            />
+          </div>
+          <div className="flex items-center justify-between gap-4 rounded-lg border p-3">
+            <div>
+              <p className="text-sm font-medium">Delivery orders</p>
+              <p className="text-xs text-muted-foreground">
+                Let guests order delivery with an address and phone number.
+              </p>
+            </div>
+            <Switch
+              checked={form.acceptDelivery}
+              onCheckedChange={(checked) => update("acceptDelivery", checked)}
+              aria-label="Accept delivery orders"
             />
           </div>
         </div>

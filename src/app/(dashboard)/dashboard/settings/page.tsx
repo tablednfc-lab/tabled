@@ -32,6 +32,8 @@ export default async function SettingsPage() {
           taxPercent: restaurant.taxPercent,
           theme: restaurant.theme,
           isActive: restaurant.isActive,
+          acceptTakeaway: restaurant.acceptTakeaway,
+          acceptDelivery: restaurant.acceptDelivery,
         }}
       />
     </div>

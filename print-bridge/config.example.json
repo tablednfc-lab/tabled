@@ -1,0 +1,11 @@
+{
+  "apiBaseUrl": "https://your-tabled-app-url",
+  "token": "PASTE_YOUR_BRIDGE_TOKEN_HERE",
+  "connectionType": "network",
+  "host": "192.168.1.50",
+  "port": 9100,
+  "printerName": "Kitchen Printer",
+  "paperWidth": "80",
+  "pollMs": 4000,
+  "bridgeName": "Kitchen PC"
+}

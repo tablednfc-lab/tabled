@@ -71,6 +71,13 @@
       "when": 1795940084909,
       "tag": "0009_faulty_red_hulk",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1795998051545,
+      "tag": "0010_material_fenris",
+      "breakpoints": true
     }
   ]
 }

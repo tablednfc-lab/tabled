@@ -12,13 +12,24 @@ import {
 } from "@/lib/db/schema";
 import { apiError } from "@/lib/api";
 import { getSubscription, hasAccess, syncExpiredSubscriptions } from "@/lib/subscriptions";
+import { ORDER_TYPES } from "@/lib/order-type";
+import {
+  buildKotSnapshot,
+  enqueuePrintJob,
+  getPrinterSettings,
+  kotDedupeKey,
+  type PaperWidth,
+} from "@/lib/printing";
 
 export const dynamic = "force-dynamic";
 
 const payloadSchema = z.object({
   slug: z.string().min(1),
-  tableCode: z.string().min(1),
+  orderType: z.enum(ORDER_TYPES).default("dine-in"),
+  tableCode: z.string().min(1).optional().nullable(),
   customerName: z.string().trim().max(60).optional().nullable(),
+  customerPhone: z.string().trim().max(30).optional().nullable(),
+  deliveryAddress: z.string().trim().max(300).optional().nullable(),
   note: z.string().trim().max(300).optional().nullable(),
   items: z
     .array(
@@ -53,6 +64,7 @@ export async function POST(request: Request) {
     return apiError("Your order is missing some details. Please try again.");
   }
   const payload = parsed.data;
+  const orderType = payload.orderType;
 
   try {
     const restaurant = await db.query.restaurants.findFirst({
@@ -63,6 +75,22 @@ export async function POST(request: Request) {
     });
     if (!restaurant) return apiError("This restaurant is not taking orders.", 404);
 
+    if (orderType === "takeaway" && !restaurant.acceptTakeaway) {
+      return apiError("This restaurant is not taking takeaway orders.", 400);
+    }
+    if (orderType === "delivery" && !restaurant.acceptDelivery) {
+      return apiError("This restaurant is not taking delivery orders.", 400);
+    }
+    if (orderType === "delivery" && !payload.deliveryAddress) {
+      return apiError("Add a delivery address so we know where to send it.");
+    }
+    if (orderType === "delivery" && !payload.customerPhone) {
+      return apiError("Add a phone number so we can reach you about delivery.");
+    }
+    if (orderType === "dine-in" && !payload.tableCode) {
+      return apiError("Scan the QR code on your table to place a dine-in order.");
+    }
+
     await syncExpiredSubscriptions();
     const subscription = await getSubscription(restaurant.id);
     if (!hasAccess(subscription)) {
@@ -72,17 +100,21 @@ export async function POST(request: Request) {
       );
     }
 
-    const table = await db.query.restaurantTables.findFirst({
-      where: and(
-        eq(restaurantTables.restaurantId, restaurant.id),
-        eq(restaurantTables.code, payload.tableCode),
-      ),
-    });
-    if (!table) {
-      return apiError(
-        "We could not match this table. Scan the QR code on your table again.",
-        404,
-      );
+    let table: { id: string; label: string } | null = null;
+    if (orderType === "dine-in") {
+      const found = await db.query.restaurantTables.findFirst({
+        where: and(
+          eq(restaurantTables.restaurantId, restaurant.id),
+          eq(restaurantTables.code, payload.tableCode!),
+        ),
+      });
+      if (!found) {
+        return apiError(
+          "We could not match this table. Scan the QR code on your table again.",
+          404,
+        );
+      }
+      table = { id: found.id, label: found.label };
     }
 
     const quantities = new Map<string, number>();
@@ -115,6 +147,10 @@ export async function POST(request: Request) {
 
     const idempotencyKey = payload.idempotencyKey || null;
 
+    const printer = await getPrinterSettings(restaurant.id);
+    const printingEnabled = Boolean(printer?.enabled);
+    const paperWidth: PaperWidth = printer?.paperWidth === "58" ? "58" : "80";
+
     const result = await db.transaction(async (tx) => {
       if (idempotencyKey) {
         const claimed = await tx
@@ -133,34 +169,45 @@ export async function POST(request: Request) {
         }
       }
 
-      // Find the open seating for this table. Ordering must be switched on by
-      // staff first — that is what keeps a customer's items on one bill.
-      const [session] = await tx
-        .select()
-        .from(diningSessions)
-        .where(
-          and(
-            eq(diningSessions.restaurantId, restaurant.id),
-            eq(diningSessions.tableId, table.id),
-            eq(diningSessions.status, "open"),
-          ),
-        )
-        .for("update")
-        .limit(1);
+      let sessionId: string | null = null;
+      let tableId: string | null = null;
+      let tableLabel: string;
 
-      if (!session) {
-        throw new OrderError(
-          "Ordering is closed for this table. Please ask a member of staff to turn it on.",
-          409,
-        );
+      if (orderType === "dine-in" && table) {
+        const [session] = await tx
+          .select()
+          .from(diningSessions)
+          .where(
+            and(
+              eq(diningSessions.restaurantId, restaurant.id),
+              eq(diningSessions.tableId, table.id),
+              eq(diningSessions.status, "open"),
+            ),
+          )
+          .for("update")
+          .limit(1);
+
+        if (!session) {
+          throw new OrderError(
+            "Ordering is closed for this table. Please ask a member of staff to turn it on.",
+            409,
+          );
+        }
+        sessionId = session.id;
+        tableId = table.id;
+        tableLabel = table.label;
+      } else {
+        tableLabel = orderType === "takeaway" ? "Takeaway" : "Delivery";
       }
 
-      const [existingOrder] = await tx
-        .select({ id: orders.id, status: orders.status })
-        .from(orders)
-        .where(eq(orders.sessionId, session.id))
-        .for("update")
-        .limit(1);
+      const [existingOrder] = sessionId
+        ? await tx
+            .select({ id: orders.id, status: orders.status })
+            .from(orders)
+            .where(eq(orders.sessionId, sessionId))
+            .for("update")
+            .limit(1)
+        : [];
 
       if (
         existingOrder &&
@@ -173,6 +220,9 @@ export async function POST(request: Request) {
       }
 
       let orderId: string;
+      let orderCreatedAt: Date;
+      let kotItems: { name: string; quantity: number; note: string | null }[];
+      let kotType: "new" | "additional";
 
       if (existingOrder) {
         const currentItems = await tx
@@ -214,12 +264,21 @@ export async function POST(request: Request) {
         const tax = Math.round((subtotal * restaurant.taxPercent) / 100);
         const total = subtotal + tax;
 
-        await tx
+        const [refreshed] = await tx
           .update(orders)
           .set({ subtotal, tax, total })
-          .where(eq(orders.id, existingOrder.id));
+          .where(eq(orders.id, existingOrder.id))
+          .returning({ createdAt: orders.createdAt });
 
         orderId = existingOrder.id;
+        orderCreatedAt = refreshed?.createdAt ?? new Date();
+        kotType = "additional";
+        // Supplementary KOT: only the dishes just added, not the whole bill.
+        kotItems = priced.map((line) => ({
+          name: line.item.name,
+          quantity: line.quantity,
+          note: null,
+        }));
       } else {
         const subtotal = priced.reduce(
           (sum, line) => sum + line.item.price * line.quantity,
@@ -232,17 +291,21 @@ export async function POST(request: Request) {
           .insert(orders)
           .values({
             restaurantId: restaurant.id,
-            sessionId: session.id,
-            tableId: table.id,
-            tableLabel: table.label,
+            sessionId,
+            tableId,
+            tableLabel,
+            orderType,
             customerName: payload.customerName || null,
+            customerPhone: payload.customerPhone || null,
+            deliveryAddress:
+              orderType === "delivery" ? payload.deliveryAddress || null : null,
             note: payload.note || null,
             status: "pending",
             subtotal,
             tax,
             total,
           })
-          .returning({ id: orders.id });
+          .returning({ id: orders.id, createdAt: orders.createdAt });
 
         await tx.insert(orderItems).values(
           priced.map((line) => ({
@@ -255,6 +318,45 @@ export async function POST(request: Request) {
         );
 
         orderId = created.id;
+        orderCreatedAt = created.createdAt;
+        kotType = "new";
+        kotItems = priced.map((line) => ({
+          name: line.item.name,
+          quantity: line.quantity,
+          note: null,
+        }));
+      }
+
+      if (printingEnabled) {
+        const snapshot = buildKotSnapshot({
+          restaurant: {
+            name: restaurant.name,
+            address: restaurant.address,
+            phone: restaurant.phone,
+          },
+          order: {
+            id: orderId,
+            tableLabel,
+            orderType,
+            customerName: payload.customerName || null,
+            customerPhone: payload.customerPhone || null,
+            deliveryAddress:
+              orderType === "delivery" ? payload.deliveryAddress || null : null,
+            note: payload.note || null,
+            createdAt: orderCreatedAt,
+          },
+          items: kotItems,
+          kotType,
+          paperWidth,
+        });
+        await enqueuePrintJob(tx, {
+          restaurantId: restaurant.id,
+          orderId,
+          kotType,
+          kind: "kot",
+          dedupeKey: kotDedupeKey(orderId, kotType, idempotencyKey ?? crypto.randomUUID()),
+          snapshot,
+        });
       }
 
       if (idempotencyKey) {

@@ -9,6 +9,7 @@ import {
   CreditCard,
   LayoutDashboard,
   Menu as MenuIcon,
+  Printer,
   QrCode,
   Settings,
   UtensilsCrossed,
@@ -24,6 +25,7 @@ const NAV = [
   { href: "/dashboard/orders", label: "Live orders", icon: ClipboardList },
   { href: "/dashboard/menu", label: "Menu", icon: UtensilsCrossed },
   { href: "/dashboard/tables", label: "Tables & QR", icon: QrCode },
+  { href: "/dashboard/printer", label: "Printer & KOT", icon: Printer },
   { href: "/dashboard/billing", label: "Billing", icon: CreditCard },
   { href: "/dashboard/settings", label: "Settings", icon: Settings },
 ];

@@ -21,6 +21,8 @@ const updateSchema = z.object({
   taxPercent: z.number().int().min(0).max(30).optional(),
   theme: z.string().trim().optional(),
   isActive: z.boolean().optional(),
+  acceptTakeaway: z.boolean().optional(),
+  acceptDelivery: z.boolean().optional(),
 });
 
 export async function PATCH(

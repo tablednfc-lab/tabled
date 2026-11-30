@@ -75,6 +75,8 @@ export function MenuClient({
   acceptingOrders,
   orderingOpen = false,
   existingBill = null,
+  acceptTakeaway = false,
+  acceptDelivery = false,
 }: {
   restaurant: CustomerRestaurant;
   categories: CustomerCategory[];
@@ -82,6 +84,8 @@ export function MenuClient({
   acceptingOrders: boolean;
   orderingOpen?: boolean;
   existingBill?: ExistingBill | null;
+  acceptTakeaway?: boolean;
+  acceptDelivery?: boolean;
 }) {
   const router = useRouter();
   const storageKey = `tabled:cart:${restaurant.slug}`;
@@ -89,13 +93,27 @@ export function MenuClient({
   const [hydrated, setHydrated] = useState(false);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [customerName, setCustomerName] = useState("");
+  const [customerPhone, setCustomerPhone] = useState("");
+  const [deliveryAddress, setDeliveryAddress] = useState("");
   const [note, setNote] = useState("");
+  const [orderType, setOrderType] = useState<"dine-in" | "takeaway" | "delivery">(
+    table ? "dine-in" : acceptTakeaway ? "takeaway" : "delivery",
+  );
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [activeCategory, setActiveCategory] = useState(categories[0]?.id ?? "");
   const submitKeyRef = useRef<string | null>(null);
 
-  const canOrder = acceptingOrders && Boolean(table) && orderingOpen;
+  const takeawayAvailable = !table && acceptTakeaway;
+  const deliveryAvailable = !table && acceptDelivery;
+  const canOrder = table
+    ? acceptingOrders && orderingOpen
+    : acceptingOrders &&
+      (orderType === "takeaway"
+        ? acceptTakeaway
+        : orderType === "delivery"
+          ? acceptDelivery
+          : false);
 
   useEffect(() => {
     try {
@@ -175,12 +193,20 @@ export function MenuClient({
       setError("This restaurant is not taking orders right now.");
       return;
     }
-    if (!table) {
+    if (table && !orderingOpen) {
+      setError("Ordering is closed for this table. Please ask a member of staff.");
+      return;
+    }
+    if (!table && !takeawayAvailable && !deliveryAvailable) {
       setError("Scan the QR code on your table to place an order.");
       return;
     }
-    if (!orderingOpen) {
-      setError("Ordering is closed for this table. Please ask a member of staff.");
+    if (!table && orderType === "delivery" && !deliveryAddress.trim()) {
+      setError("Add a delivery address so we know where to send it.");
+      return;
+    }
+    if (!table && orderType === "delivery" && !customerPhone.trim()) {
+      setError("Add a phone number so we can reach you about delivery.");
       return;
     }
     if (lines.length === 0) {
@@ -203,8 +229,14 @@ export function MenuClient({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           slug: restaurant.slug,
-          tableCode: table.code,
+          orderType: table ? "dine-in" : orderType,
+          tableCode: table?.code ?? null,
           customerName: customerName.trim() || null,
+          customerPhone: customerPhone.trim() || null,
+          deliveryAddress:
+            !table && orderType === "delivery"
+              ? deliveryAddress.trim()
+              : null,
           note: note.trim() || null,
           idempotencyKey: submitKeyRef.current,
           items: lines.map((line) => ({
@@ -309,13 +341,56 @@ export function MenuClient({
             </p>
           </div>
         ) : !table ? (
-          <div className="mt-4 rounded-xl border border-brand/25 bg-brand-muted px-4 py-3 text-sm">
-            <p className="font-medium">Ready to order?</p>
-            <p className="mt-0.5 text-muted-foreground">
-              Scan the QR code on your table and your order will go straight to the
-              kitchen.
-            </p>
-          </div>
+          takeawayAvailable || deliveryAvailable ? (
+            <div className="mt-4 rounded-xl border border-brand/25 bg-brand-muted px-4 py-3 text-sm">
+              <p className="font-medium">How would you like to order?</p>
+              <div className="mt-2 flex flex-wrap gap-2">
+                {takeawayAvailable && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant={orderType === "takeaway" ? "default" : "outline"}
+                    className={
+                      orderType === "takeaway"
+                        ? "bg-brand text-brand-foreground hover:bg-brand/90"
+                        : ""
+                    }
+                    onClick={() => setOrderType("takeaway")}
+                  >
+                    Takeaway
+                  </Button>
+                )}
+                {deliveryAvailable && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant={orderType === "delivery" ? "default" : "outline"}
+                    className={
+                      orderType === "delivery"
+                        ? "bg-brand text-brand-foreground hover:bg-brand/90"
+                        : ""
+                    }
+                    onClick={() => setOrderType("delivery")}
+                  >
+                    Delivery
+                  </Button>
+                )}
+              </div>
+              <p className="mt-2 text-muted-foreground">
+                {orderType === "delivery"
+                  ? "Add your dishes, then enter your address and phone number."
+                  : "Add your dishes, then pick up from the restaurant."}
+              </p>
+            </div>
+          ) : (
+            <div className="mt-4 rounded-xl border border-brand/25 bg-brand-muted px-4 py-3 text-sm">
+              <p className="font-medium">Ready to order?</p>
+              <p className="mt-0.5 text-muted-foreground">
+                Scan the QR code on your table and your order will go straight to the
+                kitchen.
+              </p>
+            </div>
+          )
         ) : orderingOpen ? (
           <div className="mt-4 rounded-xl border border-brand/25 bg-brand-muted px-4 py-3 text-sm">
             <p className="font-medium">
@@ -554,7 +629,9 @@ export function MenuClient({
             <SheetDescription>
               {table
                 ? `${table.label} · new dishes are added to the same bill.`
-                : "Scan your table's QR code to send this order."}
+                : orderType === "delivery"
+                  ? "Delivery · we will call you about your order."
+                  : "Takeaway · pick up from the restaurant."}
             </SheetDescription>
           </SheetHeader>
 
@@ -644,6 +721,35 @@ export function MenuClient({
                     className="h-11 text-base"
                   />
                 </div>
+                {!table && (
+                  <div className="space-y-2">
+                    <Label htmlFor="customer-phone">
+                      Phone number{orderType === "delivery" ? "" : " (optional)"}
+                    </Label>
+                    <Input
+                      id="customer-phone"
+                      type="tel"
+                      autoComplete="tel"
+                      value={customerPhone}
+                      onChange={(event) => setCustomerPhone(event.target.value)}
+                      placeholder="So we can call you about your order"
+                      className="h-11 text-base"
+                    />
+                  </div>
+                )}
+                {!table && orderType === "delivery" && (
+                  <div className="space-y-2">
+                    <Label htmlFor="delivery-address">Delivery address</Label>
+                    <Textarea
+                      id="delivery-address"
+                      value={deliveryAddress}
+                      onChange={(event) => setDeliveryAddress(event.target.value)}
+                      placeholder="House / flat, street, area, landmark"
+                      rows={2}
+                      className="text-base"
+                    />
+                  </div>
+                )}
                 <div className="space-y-2">
                   <Label htmlFor="order-note">Anything else?</Label>
                   <Textarea
@@ -720,14 +826,18 @@ export function MenuClient({
                   ? "Sending to the kitchen…"
                   : !acceptingOrders
                     ? "Ordering paused"
-                    : !orderingOpen
+                    : table && !orderingOpen
                       ? "Ask staff to open ordering"
                       : existingBill
                         ? `Add to bill · ${formatMoney(combinedTotal, restaurant.currency)}`
                         : `Place order · ${formatMoney(total, restaurant.currency)}`}
               </Button>
               <p className="text-center text-xs text-muted-foreground">
-                Pay at the table after your meal. Everything you order stays on one bill.
+                {table
+                  ? "Pay at the table after your meal. Everything you order stays on one bill."
+                  : orderType === "delivery"
+                    ? "Pay on delivery. We will call you to confirm your order."
+                    : "Pay at pickup. We will have your order ready."}
               </p>
             </div>
           </SheetFooter>

@@ -50,13 +50,17 @@ import {
   type OrderStatus,
 } from "@/lib/order-status";
 import { PAYMENT_META, type PaymentMethod } from "@/lib/payment";
+import { ORDER_TYPE_META, isOrderType, type OrderType } from "@/lib/order-type";
 import { cn } from "@/lib/utils";
 
 export type BoardOrder = {
   id: string;
   status: OrderStatus;
   tableLabel: string;
+  orderType?: string | null;
   customerName: string | null;
+  customerPhone?: string | null;
+  deliveryAddress?: string | null;
   note: string | null;
   subtotal: number;
   tax: number;
@@ -441,7 +445,19 @@ export function OrdersBoard({
       >
         <div className="flex items-start justify-between gap-2">
           <div>
-            <p className="font-medium">{order.tableLabel}</p>
+            <div className="flex flex-wrap items-center gap-2">
+              <p className="font-medium">{order.tableLabel}</p>
+              {isOrderType(order.orderType ?? null) && (
+                <span
+                  className={cn(
+                    "inline-flex items-center rounded-full border px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide",
+                    ORDER_TYPE_META[order.orderType as OrderType].className,
+                  )}
+                >
+                  {ORDER_TYPE_META[order.orderType as OrderType].label}
+                </span>
+              )}
+            </div>
             <p
               className="text-xs text-muted-foreground"
               suppressHydrationWarning
