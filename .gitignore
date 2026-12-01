@@ -115,3 +115,12 @@ $RECYCLE.BIN/
 .ideavo/project
 # next-agents-md
 .next-docs/
+
+# Android
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/keystore.properties
+android/*.keystore
+android/app/google-services.json

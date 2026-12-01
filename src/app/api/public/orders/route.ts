@@ -20,6 +20,7 @@ import {
   kotDedupeKey,
   type PaperWidth,
 } from "@/lib/printing";
+import { sendOrderPush } from "@/lib/push";
 
 export const dynamic = "force-dynamic";
 
@@ -165,7 +166,12 @@ export async function POST(request: Request) {
             .from(orderRequests)
             .where(eq(orderRequests.key, idempotencyKey))
             .limit(1);
-          return { orderId: existing?.orderId ?? null, duplicate: true as const };
+          return {
+            orderId: existing?.orderId ?? null,
+            duplicate: true as const,
+            kotType: null,
+            tableLabel: null,
+          };
         }
       }
 
@@ -366,7 +372,7 @@ export async function POST(request: Request) {
           .where(eq(orderRequests.key, idempotencyKey));
       }
 
-      return { orderId, duplicate: false as const };
+      return { orderId, duplicate: false as const, kotType, tableLabel };
     });
 
     if (result.duplicate && !result.orderId) {
@@ -374,6 +380,18 @@ export async function POST(request: Request) {
         "We are still saving your order. Please wait a moment and refresh.",
         409,
       );
+    }
+
+    // Best-effort push notification. Never block or fail the order on this.
+    if (!result.duplicate && result.orderId) {
+      const label = result.tableLabel ?? "New order";
+      const title =
+        result.kotType === "additional" ? "Items added" : "New order";
+      void sendOrderPush(restaurant.id, {
+        title,
+        body: `${label} — open Tabled to view it.`,
+        path: "/dashboard/orders",
+      });
     }
 
     return Response.json({ orderId: result.orderId, duplicate: result.duplicate });

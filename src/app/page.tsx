@@ -1,9 +1,11 @@
 import Link from "next/link";
+import Image from "next/image";
 import {
   ArrowRight,
   Check,
   ChefHat,
   ClipboardList,
+  Download,
   QrCode,
   Smartphone,
   Sparkles,
@@ -91,6 +93,7 @@ const menuPreview = [
 ];
 
 export default function Home() {
+  const apkUrl = process.env.NEXT_PUBLIC_ANDROID_APK_URL;
   return (
     <div className="min-h-svh bg-background">
       <SiteHeader />
@@ -321,6 +324,44 @@ export default function Home() {
             </Button>
           </div>
         </section>
+
+        {apkUrl ? (
+          <section className="border-t bg-muted/30">
+            <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 px-4 py-14 sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex items-start gap-4">
+                <Image
+                  src="/app-icon.png"
+                  alt="Tabled app icon"
+                  width={56}
+                  height={56}
+                  className="size-14 rounded-xl shadow-sm"
+                />
+                <div>
+                  <h2 className="font-display text-2xl tracking-tight">
+                    Get the Tabled app
+                  </h2>
+                  <p className="mt-1 max-w-md text-sm text-muted-foreground">
+                    For restaurant owners and staff: manage orders, get push
+                    alerts for every new order, and print KOTs — right from your
+                    Android phone.
+                  </p>
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    Android · version 1.0.0
+                  </p>
+                </div>
+              </div>
+              <Button
+                asChild
+                size="lg"
+                className="h-12 shrink-0 bg-brand px-6 text-brand-foreground hover:bg-brand/90"
+              >
+                <a href={apkUrl} download>
+                  <Download className="size-4" aria-hidden /> Download APK
+                </a>
+              </Button>
+            </div>
+          </section>
+        ) : null}
       </main>
 
       <footer className="border-t">

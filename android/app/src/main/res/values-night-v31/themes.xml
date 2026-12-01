@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.Tabled" parent="android:Theme.Material.NoActionBar">
+        <item name="android:statusBarColor">@color/brand_dark</item>
+        <item name="android:navigationBarColor">@color/brand_dark</item>
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
+
+    <style name="Theme.Tabled.Splash" parent="Theme.Tabled">
+        <item name="android:windowSplashScreenBackground">@color/brand_dark</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_splash_logo</item>
+        <item name="android:windowSplashScreenAnimationDuration">300</item>
+        <item name="android:postSplashScreenTheme">@style/Theme.Tabled</item>
+    </style>
+</resources>

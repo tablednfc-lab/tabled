@@ -310,6 +310,28 @@ export const printJobs = pgTable(
   ],
 );
 
+export const deviceTokens = pgTable(
+  "device_tokens",
+  {
+    id: id(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    restaurantId: text("restaurant_id").references(() => restaurants.id, {
+      onDelete: "cascade",
+    }),
+    token: text("token").notNull(),
+    platform: text("platform").notNull().default("android"),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    lastSeenAt: timestamp("last_seen_at").defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex("device_tokens_token_idx").on(table.token),
+    index("device_tokens_restaurantId_idx").on(table.restaurantId),
+    index("device_tokens_userId_idx").on(table.userId),
+  ],
+);
+
 export const restaurantsRelations = relations(restaurants, ({ one, many }) => ({
   owner: one(user, {
     fields: [restaurants.ownerId],
