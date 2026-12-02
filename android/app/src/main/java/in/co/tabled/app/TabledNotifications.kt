@@ -1,4 +1,4 @@
-package in.co.tabled.app
+package `in`.co.tabled.app
 
 import android.app.NotificationManager
 import android.app.PendingIntent

@@ -1,4 +1,4 @@
-package in.co.tabled.app
+package `in`.co.tabled.app
 
 import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage

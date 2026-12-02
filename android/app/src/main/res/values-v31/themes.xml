@@ -11,6 +11,5 @@
         <item name="android:windowSplashScreenBackground">@color/brand</item>
         <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_splash_logo</item>
         <item name="android:windowSplashScreenAnimationDuration">300</item>
-        <item name="android:postSplashScreenTheme">@style/Theme.Tabled</item>
     </style>
 </resources>

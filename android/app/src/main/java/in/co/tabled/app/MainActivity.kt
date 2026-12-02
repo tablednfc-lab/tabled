@@ -1,4 +1,4 @@
-package in.co.tabled.app
+package `in`.co.tabled.app
 
 import android.annotation.SuppressLint
 import android.app.Activity
@@ -21,7 +21,7 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.ProgressBar
-import androidx.webkit.WebViewCompat
+import androidx.webkit.WebSettingsCompat
 import androidx.webkit.WebViewFeature
 import com.google.firebase.messaging.FirebaseMessaging
 
@@ -107,7 +107,7 @@ class MainActivity : Activity() {
         CookieManager.getInstance().setAcceptThirdPartyCookies(webView, true)
 
         if (WebViewFeature.isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING)) {
-            WebViewCompat.setAlgorithmicDarkeningAllowed(webView, false)
+            WebSettingsCompat.setAlgorithmicDarkeningAllowed(webView.settings, false)
         }
 
         webView.webViewClient = object : WebViewClient() {
@@ -195,10 +195,15 @@ class MainActivity : Activity() {
     }
 
     private fun registerForPushToken() {
-        FirebaseMessaging.getInstance().token.addOnCompleteListener { task ->
-            if (!task.isSuccessful) return@addOnCompleteListener
-            pushToken = task.result
-            registerTokenInPage(webView.url ?: return@addOnCompleteListener)
+        try {
+            FirebaseMessaging.getInstance().token.addOnCompleteListener { task ->
+                if (!task.isSuccessful) return@addOnCompleteListener
+                pushToken = task.result
+                registerTokenInPage(webView.url ?: return@addOnCompleteListener)
+            }
+        } catch (e: Exception) {
+            // Firebase is not configured (e.g. placeholder google-services.json);
+            // the app still works, it just will not receive push notifications.
         }
     }
 
