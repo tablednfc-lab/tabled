@@ -36,9 +36,11 @@ import com.google.firebase.messaging.FirebaseMessaging
  */
 class MainActivity : Activity() {
 
+    private lateinit var rootView: android.widget.FrameLayout
     private lateinit var webView: WebView
     private lateinit var progressBar: ProgressBar
     private var filePathCallback: ValueCallback<Array<Uri>>? = null
+    private var updateOverlay: View? = null
 
     private val appBaseUrl: String get() = BuildConfig.APP_URL
     private val allowedHost: String get() = Uri.parse(appBaseUrl).host ?: "tabled.co.in"
@@ -56,16 +58,16 @@ class MainActivity : Activity() {
             setTheme(R.style.Theme_Tabled)
         }
 
-        val root = android.widget.FrameLayout(this)
+        rootView = android.widget.FrameLayout(this)
         webView = WebView(this)
         progressBar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
             max = 100
             visibility = View.GONE
             setProgressTintList(android.content.res.ColorStateList.valueOf(Color.parseColor("#E4572E")))
         }
-        root.addView(webView, android.widget.FrameLayout.LayoutParams(-1, -1))
-        root.addView(progressBar, android.widget.FrameLayout.LayoutParams(-1, 6))
-        setContentView(root)
+        rootView.addView(webView, android.widget.FrameLayout.LayoutParams(-1, -1))
+        rootView.addView(progressBar, android.widget.FrameLayout.LayoutParams(-1, 6))
+        setContentView(rootView)
 
         configureWebView()
         requestNotificationPermission()
@@ -74,6 +76,12 @@ class MainActivity : Activity() {
         webView.loadUrl(target)
 
         registerForPushToken()
+        checkForUpdate()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (updateOverlay == null) checkForUpdate()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -101,7 +109,8 @@ class MainActivity : Activity() {
         settings.allowContentAccess = false
         settings.javaScriptCanOpenWindowsAutomatically = true
         settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
-        settings.userAgentString = settings.userAgentString + " TabledApp/${BuildConfig.VERSION_NAME}"
+        settings.userAgentString =
+            settings.userAgentString + " TabledApp/${BuildConfig.VERSION_NAME};code=${BuildConfig.VERSION_CODE}"
 
         CookieManager.getInstance().setAcceptCookie(true)
         CookieManager.getInstance().setAcceptThirdPartyCookies(webView, true)
@@ -246,6 +255,117 @@ class MainActivity : Activity() {
         webView.evaluateJavascript(script, null)
     }
 
+    private fun checkForUpdate() {
+        UpdateGate.check(this) { outdated -> showUpdateScreen(outdated) }
+    }
+
+    /** Full-screen blocking prompt shown until the app is updated. */
+    private fun showUpdateScreen(outdated: UpdateGate.Outdated) {
+        if (updateOverlay != null) return
+        val density = resources.displayMetrics.density
+        fun dp(value: Int) = (value * density).toInt()
+
+        val container = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            gravity = android.view.Gravity.CENTER
+            setBackgroundColor(Color.WHITE)
+            setPadding(dp(28), dp(28), dp(28), dp(28))
+            isClickable = true
+            isFocusable = true
+        }
+
+        fun label(value: String, size: Float, color: Int, bold: Boolean, top: Int): android.widget.TextView =
+            android.widget.TextView(this).apply {
+                text = value
+                textSize = size
+                setTextColor(color)
+                gravity = android.view.Gravity.CENTER
+                if (bold) setTypeface(typeface, android.graphics.Typeface.BOLD)
+                setPadding(0, dp(top), 0, 0)
+            }
+
+        val icon = android.widget.ImageView(this).apply {
+            setImageResource(R.mipmap.ic_launcher)
+        }
+        container.addView(icon, android.widget.LinearLayout.LayoutParams(dp(64), dp(64)))
+
+        container.addView(label("Update required", 24f, Color.parseColor("#18181B"), true, 24))
+        container.addView(
+            label(
+                "This version of the Tabled app is no longer supported. Install the latest version to keep taking orders.",
+                14f,
+                Color.parseColor("#52525B"),
+                false,
+                10,
+            ),
+        )
+        container.addView(
+            label(
+                "Installed ${BuildConfig.VERSION_NAME}  ·  Latest ${outdated.latestVersion}",
+                12f,
+                Color.parseColor("#71717A"),
+                false,
+                18,
+            ),
+        )
+
+        if (outdated.apkUrl != null) {
+            val download = android.widget.Button(this).apply {
+                text = "Download update"
+                textSize = 15f
+                isAllCaps = false
+                setTextColor(Color.WHITE)
+                setBackgroundColor(Color.parseColor("#C15627"))
+                setOnClickListener {
+                    try {
+                        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(outdated.apkUrl)))
+                    } catch (e: Exception) {
+                        // No browser available; nothing else we can do.
+                    }
+                }
+            }
+            container.addView(
+                download,
+                android.widget.LinearLayout.LayoutParams(-1, dp(48)).apply { topMargin = dp(24) },
+            )
+        } else {
+            container.addView(
+                label(
+                    "Ask your manager for the latest Tabled app.",
+                    12f,
+                    Color.parseColor("#92400E"),
+                    false,
+                    20,
+                ),
+            )
+        }
+
+        val retry = android.widget.Button(this).apply {
+            text = "Check again"
+            textSize = 15f
+            isAllCaps = false
+            setTextColor(Color.parseColor("#18181B"))
+            setOnClickListener {
+                hideUpdateScreen()
+                checkForUpdate()
+            }
+        }
+        container.addView(
+            retry,
+            android.widget.LinearLayout.LayoutParams(-1, dp(48)).apply { topMargin = dp(10) },
+        )
+
+        webView.visibility = View.INVISIBLE
+        rootView.addView(container, android.widget.FrameLayout.LayoutParams(-1, -1))
+        updateOverlay = container
+    }
+
+    private fun hideUpdateScreen() {
+        updateOverlay?.let { rootView.removeView(it) }
+        updateOverlay = null
+        webView.visibility = View.VISIBLE
+    }
+
     private fun requestNotificationPermission() {
         val missing = mutableListOf<String>()
 
@@ -296,6 +416,8 @@ class MainActivity : Activity() {
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+        // The update prompt is blocking; back must not dismiss it.
+        if (updateOverlay != null) return true
         if (keyCode == KeyEvent.KEYCODE_BACK && webView.canGoBack()) {
             webView.goBack()
             return true

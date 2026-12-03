@@ -14,6 +14,7 @@ import {
 import { SiteHeader } from "@/components/site-header";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { getAppVersionPolicy } from "@/lib/app-version";
 
 const steps = [
   {
@@ -93,7 +94,7 @@ const menuPreview = [
 ];
 
 export default function Home() {
-  const apkUrl = process.env.NEXT_PUBLIC_ANDROID_APK_URL;
+  const { apkUrl, latestVersion } = getAppVersionPolicy();
   return (
     <div className="min-h-svh bg-background">
       <SiteHeader />
@@ -346,7 +347,7 @@ export default function Home() {
                     Android phone.
                   </p>
                   <p className="mt-1 text-xs text-muted-foreground">
-                    Android · version 1.0.0
+                    Android · version {latestVersion}
                   </p>
                 </div>
               </div>
