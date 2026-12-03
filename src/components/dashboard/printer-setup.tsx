@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
+  Bluetooth,
   Check,
   ClipboardCopy,
   Loader2,
@@ -25,17 +26,20 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { BrowserPrintStation } from "@/components/dashboard/browser-print-station";
+import { BluetoothPrintStation } from "@/components/dashboard/bluetooth-print-station";
 import { cn } from "@/lib/utils";
 
 export type PrinterInfo = {
   id: string;
   enabled: boolean;
   paperWidth: "58" | "80";
-  connectionType: "browser" | "network" | "usb";
+  connectionType: "browser" | "network" | "usb" | "bluetooth";
   printerName: string | null;
   model: string | null;
   host: string | null;
   port: number | null;
+  bluetoothAddress: string | null;
+  bluetoothName: string | null;
   status: string;
   tokenHint: string | null;
   hasToken: boolean;
@@ -97,6 +101,8 @@ export function PrinterSetup({
     model: initialPrinter.model ?? "",
     host: initialPrinter.host ?? "",
     port: initialPrinter.port ? String(initialPrinter.port) : "9100",
+    bluetoothAddress: initialPrinter.bluetoothAddress ?? "",
+    bluetoothName: initialPrinter.bluetoothName ?? "",
   });
 
   useEffect(() => {
@@ -129,6 +135,8 @@ export function PrinterSetup({
           model: form.model.trim() || null,
           host: form.host.trim() || null,
           port: form.port ? Number(form.port) : null,
+          bluetoothAddress: form.bluetoothAddress.trim() || null,
+          bluetoothName: form.bluetoothName.trim() || null,
           ...extra,
         }),
       });
@@ -191,7 +199,9 @@ export function PrinterSetup({
         description:
           printer.connectionType === "browser"
             ? "Start the browser print station below to print it."
-            : "Your bridge will pick it up within a few seconds.",
+            : printer.connectionType === "bluetooth"
+              ? "The Tabled Android app prints it over Bluetooth."
+              : "Your bridge will pick it up within a few seconds.",
       });
       await refreshJobs();
     } catch {
@@ -242,9 +252,22 @@ export function PrinterSetup({
     return Date.now() - new Date(printer.lastSeenAt).getTime() < 60_000;
   }, [printer.lastSeenAt]);
 
+  const isBrowser = printer.connectionType === "browser";
+  const isBluetooth = printer.connectionType === "bluetooth";
+
   const steps = [
-    { title: "Connect printer", done: printer.connectionType !== "browser" ? Boolean(form.host || form.printerName) : true },
-    { title: "Install print bridge", done: printer.connectionType === "browser" ? true : bridgeSeen },
+    {
+      title: "Connect printer",
+      done: isBrowser
+        ? true
+        : isBluetooth
+          ? Boolean(form.bluetoothAddress)
+          : Boolean(form.host || form.printerName),
+    },
+    {
+      title: isBluetooth ? "Open Android app" : "Install print bridge",
+      done: isBrowser ? true : isBluetooth ? bridgeRecent : bridgeSeen,
+    },
     { title: "Test print", done: jobs.some((job) => job.kind === "test" && job.status === "printed") },
     { title: "Enable auto printing", done: printer.enabled },
   ];
@@ -274,12 +297,12 @@ export function PrinterSetup({
           <span
             className={cn(
               "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium",
-              bridgeRecent || printer.connectionType === "browser"
+              isBrowser || bridgeRecent
                 ? "border-emerald-200 bg-emerald-50 text-emerald-800"
                 : "border-amber-200 bg-amber-50 text-amber-800",
             )}
           >
-            {bridgeRecent || printer.connectionType === "browser" ? (
+            {isBrowser || bridgeRecent ? (
               <Wifi className="size-3.5" aria-hidden />
             ) : (
               <WifiOff className="size-3.5" aria-hidden />
@@ -344,7 +367,8 @@ export function PrinterSetup({
         <p className="mt-1 text-sm text-muted-foreground">
           Choose how the ticket reaches your printer. Most thermal receipt
           printers use <strong>Network</strong> (LAN) or <strong>USB</strong> via
-          the Windows print bridge.
+          the Windows print bridge, or <strong>Bluetooth</strong> from the Tabled
+          Android app.
         </p>
 
         <div className="mt-4 grid gap-4 sm:grid-cols-2">
@@ -366,6 +390,7 @@ export function PrinterSetup({
                 <SelectItem value="browser">Browser (default printer)</SelectItem>
                 <SelectItem value="network">Network (LAN / Wi-Fi)</SelectItem>
                 <SelectItem value="usb">USB (Windows driver)</SelectItem>
+                <SelectItem value="bluetooth">Bluetooth (Android)</SelectItem>
               </SelectContent>
             </Select>
           </div>
@@ -471,7 +496,7 @@ export function PrinterSetup({
         </div>
       </section>
 
-      {printer.connectionType !== "browser" && (
+      {printer.connectionType !== "browser" && printer.connectionType !== "bluetooth" && (
         <section className="rounded-xl border bg-card p-4 sm:p-5">
           <h2 className="font-medium">Print bridge &amp; token</h2>
           <p className="mt-1 text-sm text-muted-foreground">
@@ -552,16 +577,57 @@ export function PrinterSetup({
         </section>
       )}
 
-      <section className="rounded-xl border bg-card p-4 sm:p-5">
-        <h2 className="font-medium">Browser print station</h2>
-        <p className="mt-1 text-sm text-muted-foreground">
-          No bridge? Keep this dashboard open on a computer connected to a printer
-          and it will print each KOT automatically.
-        </p>
-        <div className="mt-4">
-          <BrowserPrintStation enabled={printer.enabled} />
-        </div>
-      </section>
+      {form.connectionType === "bluetooth" ? (
+        <section className="rounded-xl border bg-card p-4 sm:p-5">
+          <div className="flex items-start gap-2">
+            <Bluetooth className="mt-0.5 size-4 text-brand" aria-hidden />
+            <div>
+              <h2 className="font-medium">Bluetooth print station</h2>
+              <p className="mt-1 text-sm text-muted-foreground">
+                Pair the thermal printer in Android settings first, then scan and
+                connect it here. Keep the Tabled app open to print new and
+                additional orders automatically.
+              </p>
+            </div>
+          </div>
+          <div className="mt-4">
+            <BluetoothPrintStation
+              enabled={printer.enabled}
+              paperWidth={form.paperWidth}
+              savedAddress={form.bluetoothAddress || null}
+              savedName={form.bluetoothName || null}
+              onEnabledChange={toggleAuto}
+              onSelect={(address, name) => {
+                setForm((current) => ({
+                  ...current,
+                  connectionType: "bluetooth",
+                  bluetoothAddress: address,
+                  bluetoothName: name,
+                }));
+                setPrinter((current) => ({
+                  ...current,
+                  connectionType: "bluetooth",
+                  bluetoothAddress: address,
+                  bluetoothName: name,
+                  status: "connected",
+                  lastSeenAt: new Date().toISOString(),
+                }));
+              }}
+            />
+          </div>
+        </section>
+      ) : (
+        <section className="rounded-xl border bg-card p-4 sm:p-5">
+          <h2 className="font-medium">Browser print station</h2>
+          <p className="mt-1 text-sm text-muted-foreground">
+            No bridge? Keep this dashboard open on a computer connected to a printer
+            and it will print each KOT automatically.
+          </p>
+          <div className="mt-4">
+            <BrowserPrintStation enabled={printer.enabled} />
+          </div>
+        </section>
+      )}
 
       <section className="rounded-xl border bg-card p-4 sm:p-5">
         <h2 className="font-medium">Troubleshooting</h2>
@@ -571,6 +637,8 @@ export function PrinterSetup({
           <li>• USB printer: install the Windows driver and use the exact printer name.</li>
           <li>• Bridge shows offline: check the token and that <code>npm start</code> is still running.</li>
           <li>• Paper blank or garbled: switch paper width between 58mm and 80mm.</li>
+          <li>• Bluetooth: pair the printer in Android settings first, then use Scan Bluetooth Printers in the Tabled app.</li>
+          <li>• Bluetooth printing supports ESC/POS over Bluetooth Classic (SPP). BLE-only printers are not supported.</li>
           <li>• Jobs retry automatically up to 5 times; failed jobs stay in history for a manual reprint.</li>
         </ul>
       </section>
@@ -668,6 +736,6 @@ export function PrinterSetup({
 }
 
 type PrinterForm = {
-  connectionType: "browser" | "network" | "usb";
+  connectionType: "browser" | "network" | "usb" | "bluetooth";
   paperWidth: "58" | "80";
 };

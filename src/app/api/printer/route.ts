@@ -17,6 +17,8 @@ function serialize(settings: Awaited<ReturnType<typeof ensurePrinterSettings>>) 
     model: settings.model,
     host: settings.host,
     port: settings.port,
+    bluetoothAddress: settings.bluetoothAddress,
+    bluetoothName: settings.bluetoothName,
     status: settings.status,
     tokenHint: settings.tokenHint,
     hasToken: Boolean(settings.tokenHash),
@@ -40,11 +42,18 @@ export async function GET() {
 const patchSchema = z.object({
   enabled: z.boolean().optional(),
   paperWidth: z.enum(["58", "80"]).optional(),
-  connectionType: z.enum(["browser", "network", "usb"]).optional(),
+  connectionType: z.enum(["browser", "network", "usb", "bluetooth"]).optional(),
   printerName: z.string().trim().max(120).nullable().optional(),
   model: z.string().trim().max(120).nullable().optional(),
   host: z.string().trim().max(120).nullable().optional(),
   port: z.number().int().min(1).max(65535).nullable().optional(),
+  bluetoothAddress: z
+    .string()
+    .trim()
+    .regex(/^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$/, "Enter a valid Bluetooth MAC address.")
+    .nullable()
+    .optional(),
+  bluetoothName: z.string().trim().max(120).nullable().optional(),
 });
 
 export async function PATCH(request: Request) {

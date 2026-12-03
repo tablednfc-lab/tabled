@@ -22,13 +22,17 @@ export default async function PrinterPage() {
     enabled: settings.enabled,
     paperWidth: settings.paperWidth === "58" ? "58" : "80",
     connectionType:
-      settings.connectionType === "network" || settings.connectionType === "usb"
+      settings.connectionType === "network" ||
+      settings.connectionType === "usb" ||
+      settings.connectionType === "bluetooth"
         ? settings.connectionType
         : "browser",
     printerName: settings.printerName,
     model: settings.model,
     host: settings.host,
     port: settings.port,
+    bluetoothAddress: settings.bluetoothAddress,
+    bluetoothName: settings.bluetoothName,
     status: settings.status,
     tokenHint: settings.tokenHint,
     hasToken: Boolean(settings.tokenHash),

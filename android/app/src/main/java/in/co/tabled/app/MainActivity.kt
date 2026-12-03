@@ -78,7 +78,7 @@ class MainActivity : Activity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        val target = resolveStartUrl(intent) ?: return
+        val target = resolveStartUrl(intent)
         webView.loadUrl(target)
     }
 
@@ -186,6 +186,26 @@ class MainActivity : Activity() {
 
         @JavascriptInterface
         fun platform(): String = "android"
+
+        // Bluetooth Classic (ESC/POS) printing, used by the printer page.
+        @JavascriptInterface
+        fun bluetoothSupported(): Boolean = BluetoothPrinter.isSupported(this@MainActivity)
+
+        @JavascriptInterface
+        fun bluetoothScan(): String = BluetoothPrinter.listPaired(this@MainActivity)
+
+        @JavascriptInterface
+        fun bluetoothConnect(address: String): String =
+            BluetoothPrinter.connect(this@MainActivity, address)
+
+        @JavascriptInterface
+        fun bluetoothDisconnect(): String = BluetoothPrinter.disconnect()
+
+        @JavascriptInterface
+        fun bluetoothPrint(base64: String): String = BluetoothPrinter.print(base64)
+
+        @JavascriptInterface
+        fun bluetoothStatus(): String = BluetoothPrinter.status()
     }
 
     private fun printCurrentPage() {
@@ -227,15 +247,32 @@ class MainActivity : Activity() {
     }
 
     private fun requestNotificationPermission() {
+        val missing = mutableListOf<String>()
+
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             if (checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) !=
                 android.content.pm.PackageManager.PERMISSION_GRANTED
             ) {
-                requestPermissions(
-                    arrayOf(android.Manifest.permission.POST_NOTIFICATIONS),
-                    notificationPermissionRequest,
-                )
+                missing.add(android.Manifest.permission.POST_NOTIFICATIONS)
             }
+        }
+
+        // Bluetooth printing needs these at runtime on Android 12 and above.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            if (checkSelfPermission(android.Manifest.permission.BLUETOOTH_CONNECT) !=
+                android.content.pm.PackageManager.PERMISSION_GRANTED
+            ) {
+                missing.add(android.Manifest.permission.BLUETOOTH_CONNECT)
+            }
+            if (checkSelfPermission(android.Manifest.permission.BLUETOOTH_SCAN) !=
+                android.content.pm.PackageManager.PERMISSION_GRANTED
+            ) {
+                missing.add(android.Manifest.permission.BLUETOOTH_SCAN)
+            }
+        }
+
+        if (missing.isNotEmpty()) {
+            requestPermissions(missing.toTypedArray(), notificationPermissionRequest)
         }
     }
 
@@ -267,6 +304,7 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        BluetoothPrinter.disconnect()
         webView.destroy()
         super.onDestroy()
     }

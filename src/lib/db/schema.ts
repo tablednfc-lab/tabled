@@ -265,6 +265,8 @@ export const printerSettings = pgTable(
     model: text("model"),
     host: text("host"),
     port: integer("port"),
+    bluetoothAddress: text("bluetooth_address"),
+    bluetoothName: text("bluetooth_name"),
     tokenHash: text("token_hash"),
     tokenHint: text("token_hint"),
     status: text("status").notNull().default("unconfigured"),

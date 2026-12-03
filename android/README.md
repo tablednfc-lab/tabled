@@ -15,8 +15,37 @@ What the app adds on top of the web experience:
   service.
 - File uploads from the gallery / camera picker.
 - Deep links (`https://tabled.co.in/...`) open in the app.
+- Bluetooth Classic (ESC/POS) thermal printing from the Printer & KOT page.
 
 Application ID: `in.co.tabled.app`.
+
+## Bluetooth printing
+
+The Printer & KOT page has a **Bluetooth (Android)** connection type. The web app
+builds the ticket as ESC/POS bytes (`src/lib/escpos.ts`) and hands them to this
+app through the `TabledNative` JavaScript bridge, which writes them to the
+printer's RFCOMM socket.
+
+Supported: **Bluetooth Classic / SPP ESC/POS thermal printers** (Epson TM,
+Xprinter, TVS, Star, Bixolon and similar). BLE-only printers are not supported.
+
+Setup:
+
+1. Pair the printer in Android **Settings → Bluetooth**.
+2. In the Tabled app open *Printer & KOT*, choose **Bluetooth (Android)**, save.
+3. Tap **Scan Bluetooth Printers** — only already-paired devices are listed.
+4. Connect the printer, then **Test print**.
+
+The selected printer is saved per restaurant. "Auto KOT printing" claims queued
+jobs and prints new and additional orders while the app is open.
+
+Permissions requested: `BLUETOOTH`/`BLUETOOTH_ADMIN` (API ≤ 30) and
+`BLUETOOTH_SCAN`/`BLUETOOTH_CONNECT` (API 31+).
+
+> **Not yet verified on hardware.** The ESC/POS byte stream is unit-tested and the
+> APK builds and signs, but no physical Bluetooth printer has been tested in this
+> environment. Confirm with a Test print on a real compatible printer before
+> relying on it in service.
 
 ## Requirements
 

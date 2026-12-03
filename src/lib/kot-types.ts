@@ -1,5 +1,5 @@
 export type PaperWidth = "58" | "80";
-export type PrinterConnection = "browser" | "network" | "usb";
+export type PrinterConnection = "browser" | "network" | "usb" | "bluetooth";
 
 export type KotItem = {
   name: string;
