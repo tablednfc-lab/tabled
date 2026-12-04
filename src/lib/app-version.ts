@@ -6,18 +6,18 @@
  * still allowed to use the dashboard.
  *
  * Override per deployment with:
- *   ANDROID_LATEST_APP_VERSION      e.g. "1.2.0"
- *   ANDROID_LATEST_APP_VERSION_CODE e.g. "3"
+ *   ANDROID_LATEST_APP_VERSION      e.g. "1.3.0"
+ *   ANDROID_LATEST_APP_VERSION_CODE e.g. "4"
  *   ANDROID_MIN_APP_VERSION         oldest build still allowed
  *
- * `ANDROID_MIN_APP_VERSION` defaults to the latest version, which means older
- * installs are blocked until they update. Set it lower to allow old builds.
+ * `ANDROID_MIN_APP_VERSION` defaults to one release behind the latest, so the
+ * previous build keeps working while a new APK rolls out.
  */
 
-const LATEST_VERSION = process.env.ANDROID_LATEST_APP_VERSION ?? "1.2.0";
-const LATEST_CODE = Number(process.env.ANDROID_LATEST_APP_VERSION_CODE ?? "3");
-const MIN_VERSION = process.env.ANDROID_MIN_APP_VERSION ?? LATEST_VERSION;
-const MIN_CODE = Number(process.env.ANDROID_MIN_APP_VERSION_CODE ?? String(LATEST_CODE));
+const LATEST_VERSION = process.env.ANDROID_LATEST_APP_VERSION ?? "1.3.0";
+const LATEST_CODE = Number(process.env.ANDROID_LATEST_APP_VERSION_CODE ?? "4");
+const MIN_VERSION = process.env.ANDROID_MIN_APP_VERSION ?? "1.2.0";
+const MIN_CODE = Number(process.env.ANDROID_MIN_APP_VERSION_CODE ?? "3");
 
 export type AppVersionPolicy = {
   latestVersion: string;

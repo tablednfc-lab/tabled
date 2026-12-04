@@ -585,8 +585,8 @@ export function PrinterSetup({
               <h2 className="font-medium">Bluetooth print station</h2>
               <p className="mt-1 text-sm text-muted-foreground">
                 Pair the thermal printer in Android settings first, then scan and
-                connect it here. Keep the Tabled app open to print new and
-                additional orders automatically.
+                connect it here. Automatic KOT printing keeps running in the
+                background, even when you leave this page.
               </p>
             </div>
           </div>

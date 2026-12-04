@@ -31,6 +31,11 @@ type NativeBridge = {
   bluetoothDisconnect?: () => string;
   bluetoothPrint?: (base64: string) => string;
   bluetoothStatus?: () => string;
+  kotServiceSupported?: () => boolean;
+  kotServiceStart?: (address: string, name: string) => string;
+  kotServiceStop?: () => string;
+  kotServiceSavePrinter?: (address: string, name: string) => string;
+  kotServiceStatus?: () => string;
 };
 
 declare global {
@@ -85,11 +90,16 @@ export function BluetoothPrintStation({
   const [busy, setBusy] = useState(false);
   const [running, setRunning] = useState(false);
   const [log, setLog] = useState<string[]>([]);
+  const [serviceMode, setServiceMode] = useState(false);
 
   const runningRef = useRef(false);
   const connectedRef = useRef(false);
   const timerRef = useRef<number | null>(null);
   const autoConnectedRef = useRef(false);
+  const serviceModeRef = useRef(false);
+  const selectedRef = useRef<PairedPrinter | null>(
+    savedAddress ? { address: savedAddress, name: savedName ?? savedAddress } : null,
+  );
 
   const addLog = useCallback((line: string) => {
     const stamp = new Date().toLocaleTimeString("en-IN", {
@@ -116,6 +126,9 @@ export function BluetoothPrintStation({
   );
 
   const pollOnce = useCallback(async () => {
+    // In the Android app the background service owns the printer and the job
+    // listener, so the page must not claim jobs too.
+    if (serviceModeRef.current) return;
     if (!connectedRef.current) return;
     const native = bridge();
     if (!native?.bluetoothPrint) return;
@@ -168,6 +181,24 @@ export function BluetoothPrintStation({
   }, [pollOnce]);
 
   const start = useCallback(() => {
+    if (serviceModeRef.current) {
+      const native = bridge();
+      const target = selectedRef.current;
+      if (!target) {
+        toast.error("Choose a Bluetooth printer first.");
+        return;
+      }
+      try {
+        native?.kotServiceStart?.(target.address, target.name);
+      } catch {
+        // The service restart is best effort; status polling will retry.
+      }
+      onEnabledChange(true);
+      runningRef.current = true;
+      setRunning(true);
+      addLog("Automatic KOT printing is on. It keeps running in the background.");
+      return;
+    }
     if (!connectedRef.current) {
       toast.error("Connect a Bluetooth printer first.");
       return;
@@ -176,14 +207,24 @@ export function BluetoothPrintStation({
     setRunning(true);
     addLog("Automatic KOT printing started. Waiting for orders…");
     void loop();
-  }, [addLog, loop]);
+  }, [addLog, loop, onEnabledChange]);
 
   const stop = useCallback(() => {
     runningRef.current = false;
     setRunning(false);
     if (timerRef.current) window.clearTimeout(timerRef.current);
+    if (serviceModeRef.current) {
+      try {
+        bridge()?.kotServiceStop?.();
+      } catch {
+        // Ignore.
+      }
+      onEnabledChange(false);
+      addLog("Automatic KOT printing stopped.");
+      return;
+    }
     addLog("Automatic KOT printing stopped.");
-  }, [addLog]);
+  }, [addLog, onEnabledChange]);
 
   const scan = useCallback(async () => {
     const native = bridge();
@@ -221,14 +262,33 @@ export function BluetoothPrintStation({
   const connect = useCallback(
     async (printer: PairedPrinter) => {
       const native = bridge();
-      if (!native?.bluetoothConnect) return;
+      if (!native) return;
       setConnecting(true);
       setSelected(printer);
+      selectedRef.current = printer;
       addLog(`Connecting to ${printer.name}…`);
       // Let the spinner paint before the synchronous native call blocks JS.
       await new Promise((resolve) => window.setTimeout(resolve, 60));
+
+      if (serviceModeRef.current) {
+        try {
+          native.kotServiceStart?.(printer.address, printer.name);
+          connectedRef.current = true;
+          setConnected(true);
+          onSelect(printer.address, printer.name);
+          void persist(printer.address, printer.name, true);
+          addLog(`Printer selected. The background service will keep it connected.`);
+          toast.success(`Printer selected: ${printer.name}.`);
+        } catch {
+          toast.error("Could not start background printing.");
+        } finally {
+          setConnecting(false);
+        }
+        return;
+      }
+
       try {
-        const result = parse<BridgeResult>(native.bluetoothConnect(printer.address), {
+        const result = parse<BridgeResult>(native.bluetoothConnect?.(printer.address), {
           ok: false,
           error: "No response from the Android Bluetooth bridge.",
         });
@@ -255,10 +315,18 @@ export function BluetoothPrintStation({
   const disconnect = useCallback(() => {
     const native = bridge();
     stop();
-    try {
-      native?.bluetoothDisconnect?.();
-    } catch {
-      // Ignore — the socket may already be gone.
+    if (serviceModeRef.current) {
+      try {
+        native?.kotServiceStop?.();
+      } catch {
+        // Ignore — the service may already be stopped.
+      }
+    } else {
+      try {
+        native?.bluetoothDisconnect?.();
+      } catch {
+        // Ignore — the socket may already be gone.
+      }
     }
     connectedRef.current = false;
     setConnected(false);
@@ -299,6 +367,14 @@ export function BluetoothPrintStation({
         } catch {
           isSupported = false;
         }
+        let svc = false;
+        try {
+          svc = Boolean(native.kotServiceSupported?.());
+        } catch {
+          svc = false;
+        }
+        serviceModeRef.current = svc;
+        setServiceMode(svc);
         setSupported(isSupported);
         return;
       }
@@ -314,29 +390,88 @@ export function BluetoothPrintStation({
     };
   }, []);
 
-  // Reconnect to the saved printer automatically when the app opens.
+  // Reconnect to the saved printer automatically when the app opens. In
+  // service mode the native service owns the connection, so just mark it.
   useEffect(() => {
     if (!supported || autoConnectedRef.current || !savedAddress) return;
     autoConnectedRef.current = true;
+    if (serviceMode) return;
     const printer = { address: savedAddress, name: savedName ?? savedAddress };
     void connect(printer);
-  }, [supported, savedAddress, savedName, connect]);
+  }, [supported, serviceMode, savedAddress, savedName, connect]);
 
-  // Keep automatic printing in sync with the master switch.
+  // Native service mode: mirror the background service state into the UI and
+  // make sure it is running whenever automatic printing is enabled.
   useEffect(() => {
+    if (!serviceMode) return;
+    let cancelled = false;
+    let handle: number | null = null;
+
+    const tick = () => {
+      if (cancelled) return;
+      try {
+        const status = parse<{
+          ok?: boolean;
+          enabled?: boolean;
+          connected?: boolean;
+          name?: string | null;
+          address?: string | null;
+        }>(bridge()?.kotServiceStatus?.(), { ok: false, enabled: false, connected: false });
+        setConnected(Boolean(status.connected));
+        connectedRef.current = Boolean(status.connected);
+        setRunning(Boolean(status.enabled));
+        runningRef.current = Boolean(status.enabled);
+        if (status.address) {
+          const printer = {
+            address: status.address,
+            name: status.name ?? status.address,
+          };
+          selectedRef.current = printer;
+          setSelected((current) =>
+            current?.address === printer.address ? current : printer,
+          );
+        }
+      } catch {
+        // Bridge not ready yet.
+      }
+      if (!cancelled) handle = window.setTimeout(tick, 3000);
+    };
+
+    tick();
+    return () => {
+      cancelled = true;
+      if (handle) window.clearTimeout(handle);
+    };
+  }, [serviceMode]);
+
+  // The server-persisted "auto KOT" switch is the source of truth for the
+  // background service: on starts it, off stops it.
+  useEffect(() => {
+    if (!serviceMode) return;
+    try {
+      if (enabled && savedAddress) {
+        bridge()?.kotServiceStart?.(savedAddress, savedName ?? savedAddress);
+      } else if (!enabled) {
+        bridge()?.kotServiceStop?.();
+      }
+    } catch {
+      // Best effort; the status loop will reconcile.
+    }
+  }, [serviceMode, enabled, savedAddress, savedName]);
+
+  // Fallback mode (browser or older APK): keep the in-page loop synced.
+  useEffect(() => {
+    if (serviceMode) return;
     if (enabled && connected && !runningRef.current) start();
     if (!enabled && runningRef.current) stop();
-  }, [enabled, connected, start, stop]);
+  }, [serviceMode, enabled, connected, start, stop]);
 
+  // Navigation away must NOT disconnect the printer or stop the listener. In
+  // the Android app the foreground service owns both. Only clear this page's
+  // local timer (the fallback polling loop for older builds).
   useEffect(() => {
     return () => {
-      runningRef.current = false;
       if (timerRef.current) window.clearTimeout(timerRef.current);
-      try {
-        bridge()?.bluetoothDisconnect?.();
-      } catch {
-        // Ignore cleanup errors.
-      }
     };
   }, []);
 

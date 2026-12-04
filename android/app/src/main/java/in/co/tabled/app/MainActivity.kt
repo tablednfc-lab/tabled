@@ -77,6 +77,7 @@ class MainActivity : Activity() {
 
         registerForPushToken()
         checkForUpdate()
+        startKotServiceIfConfigured()
     }
 
     override fun onResume() {
@@ -136,6 +137,7 @@ class MainActivity : Activity() {
                 progressBar.visibility = View.GONE
                 attachBridgeIfNeeded(url)
                 registerTokenInPage(url)
+                syncPrinterConfigFromServer(url)
             }
         }
 
@@ -215,6 +217,108 @@ class MainActivity : Activity() {
 
         @JavascriptInterface
         fun bluetoothStatus(): String = BluetoothPrinter.status()
+
+        // Persistent KOT printing runs in a foreground service so it keeps
+        // going when the user leaves the Printer & KOT page.
+        @JavascriptInterface
+        fun kotServiceSupported(): Boolean = true
+
+        @JavascriptInterface
+        fun kotServiceStart(address: String?, name: String?): String {
+            PrinterStore.savePrinter(this@MainActivity, address, name)
+            PrinterStore.setAutoEnabled(this@MainActivity, true)
+            runOnUiThread {
+                maybeRequestBatteryExemption()
+                KotPrinterService.start(this@MainActivity, address, name)
+            }
+            return JSON_OK
+        }
+
+        @JavascriptInterface
+        fun kotServiceStop(): String {
+            PrinterStore.setAutoEnabled(this@MainActivity, false)
+            KotPrinterService.stop(this@MainActivity)
+            return JSON_OK
+        }
+
+        @JavascriptInterface
+        fun kotServiceSavePrinter(address: String?, name: String?): String {
+            PrinterStore.savePrinter(this@MainActivity, address, name)
+            if (PrinterStore.autoEnabled(this@MainActivity)) {
+                KotPrinterService.stop(this@MainActivity)
+                KotPrinterService.start(this@MainActivity, address, name)
+            }
+            return JSON_OK
+        }
+
+        @JavascriptInterface
+        fun kotServiceStatus(): String = KotPrinterService.status(this@MainActivity)
+    }
+
+    private fun startKotServiceIfConfigured() {
+        val address = PrinterStore.address(this) ?: return
+        if (!PrinterStore.autoEnabled(this)) return
+        KotPrinterService.start(this, address, PrinterStore.name(this))
+    }
+
+    /**
+     * When the app opens straight to the dashboard, pull the saved printer from
+     * the server so background printing starts without visiting the settings
+     * page first. Best effort: failures are ignored.
+     */
+    private fun syncPrinterConfigFromServer(url: String) {
+        val uri = Uri.parse(url)
+        if (uri.host != allowedHost) return
+        val path = uri.path.orEmpty()
+        if (!path.startsWith("/dashboard") && !path.startsWith("/admin")) return
+        val cookie = CookieManager.getInstance().getCookie(appBaseUrl) ?: return
+
+        Thread {
+            try {
+                val connection =
+                    java.net.URL("$appBaseUrl/api/printer").openConnection() as java.net.HttpURLConnection
+                try {
+                    connection.requestMethod = "GET"
+                    connection.connectTimeout = 12_000
+                    connection.readTimeout = 15_000
+                    connection.setRequestProperty("Cookie", cookie)
+                    connection.setRequestProperty("Accept", "application/json")
+                    if (connection.responseCode !in 200..299) return@Thread
+                    val body = connection.inputStream.bufferedReader().use { it.readText() }
+                    val printer = org.json.JSONObject(body).optJSONObject("printer") ?: return@Thread
+                    if (printer.optString("connectionType") != "bluetooth") return@Thread
+                    val enabled = printer.optBoolean("enabled", false)
+                    val address = printer.optString("bluetoothAddress", "")
+                    val name = printer.optString("bluetoothName", "")
+                    if (address.isBlank()) return@Thread
+                    PrinterStore.savePrinter(this, address, name)
+                    PrinterStore.setAutoEnabled(this, enabled)
+                    if (enabled) {
+                        KotPrinterService.start(this, address, name)
+                    }
+                } finally {
+                    connection.disconnect()
+                }
+            } catch (ignored: Exception) {
+                // Offline or signed out; the dashboard flow still works.
+            }
+        }.start()
+    }
+
+    private fun maybeRequestBatteryExemption() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return
+        val power = getSystemService(android.os.PowerManager::class.java) ?: return
+        if (power.isIgnoringBatteryOptimizations(packageName)) return
+        try {
+            val intent = Intent(
+                android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                Uri.parse("package:$packageName"),
+            )
+            startActivity(intent)
+        } catch (ignored: Exception) {
+            // Some devices do not expose the dialog; the foreground service
+            // still works without the exemption.
+        }
     }
 
     private fun printCurrentPage() {
@@ -426,7 +530,9 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
-        BluetoothPrinter.disconnect()
+        // Printing is owned by KotPrinterService; do not tear down the socket
+        // when the activity goes away. The service keeps running in the
+        // background until automatic printing is switched off.
         webView.destroy()
         super.onDestroy()
     }
@@ -434,5 +540,6 @@ class MainActivity : Activity() {
     companion object {
         @Volatile
         private var pushToken: String? = null
+        private const val JSON_OK = "{\"ok\":true}"
     }
 }

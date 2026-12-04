@@ -209,4 +209,7 @@ object BluetoothPrinter {
             .put("error", lastError ?: JSONObject.NULL)
             .toString()
     }
+
+    /** True while a printer socket is open; used by the KOT service status. */
+    fun isConnected(): Boolean = socket?.isConnected == true
 }
