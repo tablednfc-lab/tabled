@@ -189,9 +189,6 @@ export function OrdersBoard({
   }, []);
 
   const playChime = useCallback(() => {
-    try {
-      const context =
-        audioRef.current ??
         new (window.AudioContext ||
           (window as unknown as { webkitAudioContext: typeof AudioContext })
             .webkitAudioContext)();
