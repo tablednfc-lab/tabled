@@ -189,6 +189,9 @@ export function OrdersBoard({
   }, []);
 
   const playChime = useCallback(() => {
+    try {
+      const context =
+        audioRef.current ??
         new (window.AudioContext ||
           (window as unknown as { webkitAudioContext: typeof AudioContext })
             .webkitAudioContext)();
@@ -219,6 +222,21 @@ export function OrdersBoard({
       }
     } catch {
       // Audio is a nice-to-have; the board still works without it.
+    }
+  }, []);
+
+  // Show a real Android notification when a new order arrives while the
+  // dashboard is open in the Tabled app. (Background push needs FCM keys.)
+  const notifyNative = useCallback((title: string, body: string) => {
+    try {
+      const bridge = (
+        window as unknown as {
+          TabledNative?: { notifyOrder?: (t: string, b: string) => void };
+        }
+      ).TabledNative;
+      bridge?.notifyOrder?.(title, body);
+    } catch {
+      // Not running inside the app; the in-page alert still shows.
     }
   }, []);
 
@@ -277,6 +295,16 @@ export function OrdersBoard({
 
           const first = events[0];
           const moreItems = events.some((event) => event.kind === "update");
+          notifyNative(
+            events.length === 1
+              ? first.kind === "new"
+                ? `New order · ${first.tableLabel}`
+                : `More items · ${first.tableLabel}`
+              : `${events.length} order updates`,
+            events.length === 1
+              ? `${first.itemCount} ${first.itemCount === 1 ? "item" : "items"} · ${formatMoney(first.total, currency)}`
+              : "New orders and add-more arrived.",
+          );
           toast.success(
             events.length === 1
               ? first.kind === "new"
@@ -306,7 +334,7 @@ export function OrdersBoard({
     } finally {
       setRefreshing(false);
     }
-  }, [currency, playChime]);
+  }, [currency, playChime, notifyNative]);
 
   useEffect(() => {
     const interval = window.setInterval(refresh, 7000);
