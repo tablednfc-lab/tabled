@@ -9,6 +9,8 @@
  *   ANDROID_LATEST_APP_VERSION      e.g. "1.3.1"
  *   ANDROID_LATEST_APP_VERSION_CODE e.g. "5"
  *   ANDROID_MIN_APP_VERSION         oldest build still allowed
+ *   ANDROID_LATEST_RELEASE_NOTES    short "what's new" text shown in the app
+ *   ANDROID_LATEST_APK_SHA256       hex SHA-256 of the release APK (integrity)
  *
  * `ANDROID_MIN_APP_VERSION` defaults to one release behind the latest, so the
  * previous build keeps working while a new APK rolls out.
@@ -25,6 +27,8 @@ export type AppVersionPolicy = {
   minVersion: string;
   minVersionCode: number;
   apkUrl: string | null;
+  releaseNotes: string;
+  apkSha256: string | null;
 };
 
 export function getAppVersionPolicy(): AppVersionPolicy {
@@ -34,6 +38,10 @@ export function getAppVersionPolicy(): AppVersionPolicy {
     minVersion: MIN_VERSION,
     minVersionCode: Number.isFinite(MIN_CODE) ? MIN_CODE : 0,
     apkUrl: process.env.NEXT_PUBLIC_ANDROID_APK_URL?.trim() || null,
+    releaseNotes:
+      process.env.ANDROID_LATEST_RELEASE_NOTES?.trim() ||
+      "Bug fixes and performance improvements.",
+    apkSha256: process.env.ANDROID_LATEST_APK_SHA256?.trim().toLowerCase() || null,
   };
 }
 
