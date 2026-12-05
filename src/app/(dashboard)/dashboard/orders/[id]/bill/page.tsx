@@ -58,7 +58,7 @@ export default async function OrderBillPage({
         </div>
         <div className="flex items-center gap-2">
           <OrderStatusBadge status={status} />
-          <BillPrintButton />
+          <BillPrintButton orderId={order.id} />
         </div>
       </div>
 

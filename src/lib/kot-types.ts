@@ -25,3 +25,38 @@ export type KotSnapshot = {
   items: KotItem[];
   paperWidth: PaperWidth;
 };
+
+export type BillItem = {
+  name: string;
+  quantity: number;
+  unitPrice: number;
+  amount: number;
+};
+
+/** Final customer bill. Separate from KOT jobs; printed on demand. */
+export type BillSnapshot = {
+  kind: "bill";
+  kotType: "bill";
+  restaurantName: string;
+  restaurantAddress: string | null;
+  restaurantPhone: string | null;
+  orderId: string;
+  orderShort: string;
+  tableLabel: string;
+  orderType: string;
+  customerName: string | null;
+  note: string | null;
+  createdAt: string;
+  paidAt: string | null;
+  paymentLabel: string | null;
+  items: BillItem[];
+  itemCount: number;
+  subtotal: number;
+  taxPercent: number;
+  tax: number;
+  total: number;
+  currency: string;
+  paperWidth: PaperWidth;
+};
+
+export type PrintSnapshot = KotSnapshot | BillSnapshot;

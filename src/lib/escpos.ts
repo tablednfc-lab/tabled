@@ -1,4 +1,4 @@
-import type { KotSnapshot } from "./kot-types";
+import type { BillSnapshot, KotSnapshot, PrintSnapshot } from "./kot-types";
 
 /**
  * Minimal ESC/POS command builder for Bluetooth Classic thermal printers.
@@ -164,7 +164,13 @@ function dateLabel(iso: string) {
   });
 }
 
-export function buildEscPos(snapshot: KotSnapshot): Uint8Array {
+export function buildEscPos(snapshot: PrintSnapshot): Uint8Array {
+  return snapshot.kind === "bill"
+    ? buildBillEscPos(snapshot)
+    : buildKotEscPos(snapshot);
+}
+
+function buildKotEscPos(snapshot: KotSnapshot): Uint8Array {
   const width = snapshot.paperWidth === "58" ? 32 : 48;
   const b = new EscPosBuilder();
 
@@ -220,7 +226,7 @@ export function buildEscPos(snapshot: KotSnapshot): Uint8Array {
 }
 
 /** Base64 the ESC/POS payload for the Android `bluetoothPrint` bridge call. */
-export function escPosBase64(snapshot: KotSnapshot): string {
+export function escPosBase64(snapshot: PrintSnapshot): string {
   const bytes = buildEscPos(snapshot);
   let binary = "";
   const chunk = 0x8000;
@@ -228,4 +234,73 @@ export function escPosBase64(snapshot: KotSnapshot): string {
     binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
   }
   return btoa(binary);
+}
+
+function money(minorUnits: number) {
+  return `Rs.${(minorUnits / 100).toFixed(2)}`;
+}
+
+/** Final customer bill: itemised lines, subtotal, tax and total. */
+function buildBillEscPos(bill: BillSnapshot): Uint8Array {
+  const width = bill.paperWidth === "58" ? 32 : 48;
+  const b = new EscPosBuilder();
+
+  b.init();
+  b.align("center");
+  b.bold(true).doubleSize(true).line(bill.restaurantName);
+  b.doubleSize(false).bold(false);
+  if (bill.restaurantAddress) {
+    for (const addressLine of wrapText(bill.restaurantAddress, width)) {
+      b.line(addressLine);
+    }
+  }
+  if (bill.restaurantPhone) b.line(bill.restaurantPhone);
+  b.line();
+  b.bold(true).line("CUSTOMER BILL");
+  b.bold(false);
+  b.line();
+
+  b.align("left");
+  b.row("Bill", `#${bill.orderShort}`, width);
+  b.row("Table", bill.tableLabel, width);
+  b.row("Type", bill.orderType, width);
+  if (bill.customerName) b.row("Guest", bill.customerName, width);
+  b.line(dateLabel(bill.createdAt));
+  b.dashed(width);
+
+  for (const item of bill.items) {
+    b.item(item.quantity, item.name, null, width);
+    b.row(
+      `  ${item.quantity} x ${money(item.unitPrice)}`,
+      money(item.amount),
+      width,
+    );
+  }
+
+  b.dashed(width);
+  b.row(`Subtotal (${bill.itemCount} items)`, money(bill.subtotal), width);
+  if (bill.taxPercent > 0) {
+    b.row(`Tax (${bill.taxPercent}%)`, money(bill.tax), width);
+  }
+  b.bold(true).doubleSize(true).row("TOTAL", money(bill.total), Math.max(16, width - 8));
+  b.doubleSize(false).bold(false);
+  b.dashed(width);
+  b.row("Payment", bill.paymentLabel ?? "Not marked paid", width);
+  if (bill.paidAt) b.line(`Paid ${dateLabel(bill.paidAt)}`);
+
+  if (bill.note) {
+    b.line();
+    b.bold(true).line("Note:");
+    b.bold(false);
+    for (const noteLine of wrapText(bill.note, Math.max(8, width - 2))) {
+      b.line(`  ${noteLine}`);
+    }
+  }
+
+  b.line();
+  b.align("center").line(`Thank you for dining with ${bill.restaurantName}.`);
+  b.align("left");
+  b.feed(3).cut();
+
+  return new Uint8Array(b.bytes);
 }

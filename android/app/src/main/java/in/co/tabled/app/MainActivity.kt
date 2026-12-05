@@ -186,8 +186,21 @@ class MainActivity : Activity() {
 
     private inner class WebAppInterface {
         @JavascriptInterface
-        fun printPage() {
-            runOnUiThread { printCurrentPage() }
+        fun printPage(): String {
+            // WebView does not implement window.print(), so route the bill
+            // through Android's PrintManager. Report failure to the page so the
+            // button can show an error instead of doing nothing.
+            val manager = getSystemService(PrintManager::class.java)
+                ?: return "{\"ok\":false,\"error\":\"Printing is not available on this device.\"}"
+            return try {
+                runOnUiThread {
+                    val adapter = webView.createPrintDocumentAdapter("Tabled Bill")
+                    manager.print("Tabled Bill", adapter, PrintAttributes.Builder().build())
+                }
+                "{\"ok\":true}"
+            } catch (e: Exception) {
+                "{\"ok\":false,\"error\":\"Could not open the print dialog.\"}"
+            }
         }
 
         @JavascriptInterface
@@ -319,12 +332,6 @@ class MainActivity : Activity() {
             // Some devices do not expose the dialog; the foreground service
             // still works without the exemption.
         }
-    }
-
-    private fun printCurrentPage() {
-        val printManager = getSystemService(PrintManager::class.java) ?: return
-        val adapter = webView.createPrintDocumentAdapter("Tabled KOT")
-        printManager.print("Tabled KOT", adapter, PrintAttributes.Builder().build())
     }
 
     private fun registerForPushToken() {

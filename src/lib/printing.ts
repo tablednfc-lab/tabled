@@ -4,9 +4,9 @@ import { eq, sql } from "drizzle-orm";
 import { db } from "./db";
 import { printerSettings, printJobs } from "./db/schema";
 import { orderTypeLabel } from "./order-type";
-import type { KotItem, KotSnapshot, PaperWidth } from "./kot-types";
+import type { KotItem, KotSnapshot, PaperWidth, PrintSnapshot } from "./kot-types";
 
-export type { KotItem, KotSnapshot, PaperWidth } from "./kot-types";
+export type { KotItem, KotSnapshot, PaperWidth, PrintSnapshot } from "./kot-types";
 
 const MAX_ATTEMPTS = 5;
 const LEASE_SECONDS = 120;
@@ -52,10 +52,10 @@ export async function enqueuePrintJob(
   job: {
     restaurantId: string;
     orderId: string | null;
-    kotType: "new" | "additional" | "reprint" | "test";
-    kind: "kot" | "test";
+    kotType: "new" | "additional" | "reprint" | "test" | "bill";
+    kind: "kot" | "test" | "bill";
     dedupeKey: string;
-    snapshot: KotSnapshot;
+    snapshot: PrintSnapshot;
   },
 ) {
   await exec
@@ -77,7 +77,7 @@ export type ClaimedJob = {
   orderId: string | null;
   kotType: string;
   kind: string;
-  snapshot: KotSnapshot;
+  snapshot: PrintSnapshot;
   attempts: number;
 };
 
@@ -221,5 +221,62 @@ export function buildTestSnapshot(restaurant: {
     createdAt: new Date().toISOString(),
     items: [{ name: "Test print", quantity: 1, note: "KOT printer check" }],
     paperWidth,
+  };
+}
+
+export function buildBillSnapshot(input: {
+  restaurant: {
+    name: string;
+    address: string | null;
+    phone: string | null;
+    taxPercent: number;
+    currency: string;
+  };
+  order: {
+    id: string;
+    tableLabel: string;
+    orderType: string;
+    customerName: string | null;
+    note: string | null;
+    createdAt: Date;
+    paidAt: Date | null;
+    paymentMethod: string | null;
+    subtotal: number;
+    tax: number;
+    total: number;
+  };
+  items: { name: string; quantity: number; price: number }[];
+  paymentLabel: string | null;
+  paperWidth: PaperWidth;
+}): PrintSnapshot {
+  const items = input.items.map((item) => ({
+    name: item.name,
+    quantity: item.quantity,
+    unitPrice: item.price,
+    amount: item.price * item.quantity,
+  }));
+  return {
+    kind: "bill",
+    kotType: "bill",
+    restaurantName: input.restaurant.name,
+    restaurantAddress: input.restaurant.address,
+    restaurantPhone: input.restaurant.phone,
+    orderId: input.order.id,
+    orderShort: input.order.id.slice(0, 6).toUpperCase(),
+    tableLabel: input.order.tableLabel,
+    orderType: orderTypeLabel(input.order.orderType),
+    customerName: input.order.customerName,
+    note: input.order.note,
+    createdAt: input.order.createdAt.toISOString(),
+    paidAt: input.order.paidAt ? input.order.paidAt.toISOString() : null,
+    paymentLabel: input.paymentLabel,
+    items,
+    itemCount: items.reduce((sum, item) => sum + item.quantity, 0),
+    subtotal: input.order.subtotal,
+    taxPercent: input.restaurant.taxPercent,
+    tax: input.order.tax,
+    total: input.order.total,
+    currency: input.restaurant.currency,
+    paperWidth: input.paperWidth,
   };
 }
