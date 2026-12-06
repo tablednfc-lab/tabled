@@ -15,6 +15,8 @@ export function GET() {
       minVersion: policy.minVersion,
       minVersionCode: policy.minVersionCode,
       apkUrl: policy.apkUrl,
+      releaseNotes: policy.releaseNotes,
+      apkSha256: policy.apkSha256,
     },
     { headers: { "cache-control": "no-store" } },
   );

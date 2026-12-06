@@ -8,6 +8,9 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <!-- Lets the app hand a verified APK to the system installer. Installation
+         is always confirmed by the user in Android's own dialog. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <!-- Bluetooth Classic (ESC/POS) printing. Legacy permissions are capped at
          API 30; Android 12+ uses the runtime BLUETOOTH_SCAN / CONNECT pair. -->
@@ -61,6 +64,18 @@
             android:name=".KotPrinterService"
             android:exported="false"
             android:foregroundServiceType="connectedDevice" />
+
+        <!-- Shares the downloaded, checksum-verified update APK with the system
+             package installer. Not exported: only this app can grant access. -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
 
         <meta-data
             android:name="com.google.firebase.messaging.default_notification_channel_id"

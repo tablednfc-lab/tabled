@@ -41,6 +41,9 @@ class MainActivity : Activity() {
     private lateinit var progressBar: ProgressBar
     private var filePathCallback: ValueCallback<Array<Uri>>? = null
     private var updateOverlay: View? = null
+    private var updateCritical = false
+    private var updateDownloading = false
+    private var lastUpdateCode = 0
 
     private val appBaseUrl: String get() = BuildConfig.APP_URL
     private val allowedHost: String get() = Uri.parse(appBaseUrl).host ?: "tabled.co.in"
@@ -367,12 +370,28 @@ class MainActivity : Activity() {
     }
 
     private fun checkForUpdate() {
-        UpdateGate.check(this) { outdated -> showUpdateScreen(outdated) }
+        UpdateGate.check(this) { info -> handleUpdate(info) }
     }
 
-    /** Full-screen blocking prompt shown until the app is updated. */
-    private fun showUpdateScreen(outdated: UpdateGate.Outdated) {
+    private fun handleUpdate(info: UpdateGate.UpdateInfo?) {
+        if (info == null) {
+            // Already up to date; clear any blocking prompt (e.g. after install).
+            if (updateOverlay != null) hideUpdateScreen()
+            return
+        }
+        // Respect "Remind Me Later" for optional updates; critical ones always show.
+        if (!info.critical && info.latestVersionCode > 0) {
+            if (info.latestVersionCode <= UpdateStore.dismissedCode(this)) return
+        }
+        showUpdateScreen(info)
+    }
+
+    /** Popup for both optional and critical updates. */
+    private fun showUpdateScreen(info: UpdateGate.UpdateInfo) {
         if (updateOverlay != null) return
+        val critical = info.critical
+        updateCritical = critical
+        lastUpdateCode = info.latestVersionCode
         val density = resources.displayMetrics.density
         fun dp(value: Int) = (value * density).toInt()
 
@@ -400,69 +419,111 @@ class MainActivity : Activity() {
         }
         container.addView(icon, android.widget.LinearLayout.LayoutParams(dp(64), dp(64)))
 
-        container.addView(label("Update required", 24f, Color.parseColor("#18181B"), true, 24))
         container.addView(
             label(
-                "This version of the Tabled app is no longer supported. Install the latest version to keep taking orders.",
+                if (critical) "Update required" else "New Tabled Update Available",
+                23f,
+                Color.parseColor("#18181B"),
+                true,
+                24,
+            ),
+        )
+        container.addView(
+            label(
+                if (critical) {
+                    "This version of the Tabled app is no longer supported. Install the latest version to keep taking orders."
+                } else {
+                    "A newer version of Tabled is available. Update now for the latest fixes and improvements."
+                },
                 14f,
                 Color.parseColor("#52525B"),
                 false,
                 10,
             ),
         )
+
+        val notes = info.releaseNotes.trim()
+        if (notes.isNotEmpty()) {
+            val notesView = label("What's new\n$notes", 13f, Color.parseColor("#3F3F46"), false, 16)
+            notesView.gravity = android.view.Gravity.START
+            container.addView(notesView, android.widget.LinearLayout.LayoutParams(-1, -2))
+        }
+
         container.addView(
             label(
-                "Installed ${BuildConfig.VERSION_NAME}  ·  Latest ${outdated.latestVersion}",
+                "Installed ${BuildConfig.VERSION_NAME}  ·  Latest ${info.latestVersion}",
                 12f,
                 Color.parseColor("#71717A"),
                 false,
-                18,
+                16,
             ),
         )
 
-        if (outdated.apkUrl != null) {
-            val download = android.widget.Button(this).apply {
-                text = "Download update"
-                textSize = 15f
-                isAllCaps = false
-                setTextColor(Color.WHITE)
-                setBackgroundColor(Color.parseColor("#C15627"))
-                setOnClickListener {
-                    try {
-                        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(outdated.apkUrl)))
-                    } catch (e: Exception) {
-                        // No browser available; nothing else we can do.
-                    }
-                }
-            }
-            container.addView(
-                download,
-                android.widget.LinearLayout.LayoutParams(-1, dp(48)).apply { topMargin = dp(24) },
-            )
-        } else {
-            container.addView(
-                label(
-                    "Ask your manager for the latest Tabled app.",
-                    12f,
-                    Color.parseColor("#92400E"),
-                    false,
-                    20,
-                ),
-            )
+        val errorView = label("", 12f, Color.parseColor("#B91C1C"), false, 12)
+        errorView.visibility = View.GONE
+        container.addView(errorView, android.widget.LinearLayout.LayoutParams(-1, -2))
+        fun showError(message: String) {
+            errorView.text = message
+            errorView.visibility = View.VISIBLE
         }
 
-        val retry = android.widget.Button(this).apply {
-            text = "Check again"
+        val updateButton = android.widget.Button(this).apply {
+            text = "Update Now"
+            textSize = 15f
+            isAllCaps = false
+            setTextColor(Color.WHITE)
+            setBackgroundColor(Color.parseColor("#C15627"))
+            setOnClickListener {
+                if (updateDownloading) return@setOnClickListener
+                if (info.apkUrl == null) {
+                    showError("No download link is available. Ask your manager for the update.")
+                    return@setOnClickListener
+                }
+                if (!UpdateManager.canInstall(this@MainActivity)) {
+                    showError("Allow \"Install unknown apps\" for Tabled, then tap Update Now again.")
+                    UpdateManager.openInstallPermissionSettings(this@MainActivity)
+                    return@setOnClickListener
+                }
+                updateDownloading = true
+                isEnabled = false
+                text = "Starting download…"
+                UpdateManager.downloadAndInstall(
+                    this@MainActivity,
+                    info,
+                    onProgress = { percent -> text = "Downloading… $percent%" },
+                    onError = { message ->
+                        updateDownloading = false
+                        isEnabled = true
+                        text = "Update Now"
+                        showError(message)
+                    },
+                )
+            }
+        }
+        container.addView(
+            updateButton,
+            android.widget.LinearLayout.LayoutParams(-1, dp(48)).apply { topMargin = dp(20) },
+        )
+
+        val secondary = android.widget.Button(this).apply {
+            text = if (critical) "Check again" else "Remind Me Later"
             textSize = 15f
             isAllCaps = false
             setTextColor(Color.parseColor("#18181B"))
             setOnClickListener {
-                hideUpdateScreen()
-                checkForUpdate()
+                if (critical) {
+                    hideUpdateScreen()
+                    checkForUpdate()
+                } else {
+                    if (info.latestVersionCode > 0) {
+                        UpdateStore.remindLater(this@MainActivity, info.latestVersionCode)
+                    }
+                    hideUpdateScreen()
+                }
             }
         }
         container.addView(
-            retry,
+            secondary,
             android.widget.LinearLayout.LayoutParams(-1, dp(48)).apply { topMargin = dp(10) },
         )
 
@@ -474,6 +535,7 @@ class MainActivity : Activity() {
     private fun hideUpdateScreen() {
         updateOverlay?.let { rootView.removeView(it) }
         updateOverlay = null
+        updateDownloading = false
         webView.visibility = View.VISIBLE
     }
 
@@ -527,8 +589,16 @@ class MainActivity : Activity() {
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
-        // The update prompt is blocking; back must not dismiss it.
-        if (updateOverlay != null) return true
+        // Critical updates block back. Optional updates can be dismissed, which
+        // behaves like "Remind Me Later" so the prompt does not nag.
+        if (updateOverlay != null) {
+            if (!updateCritical && keyCode == KeyEvent.KEYCODE_BACK) {
+                if (lastUpdateCode > 0) UpdateStore.remindLater(this, lastUpdateCode)
+                hideUpdateScreen()
+                return true
+            }
+            return true
+        }
         if (keyCode == KeyEvent.KEYCODE_BACK && webView.canGoBack()) {
             webView.goBack()
             return true
