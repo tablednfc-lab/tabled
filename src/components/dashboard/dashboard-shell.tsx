@@ -18,6 +18,10 @@ import { Logo } from "@/components/logo";
 import { UserMenu } from "@/components/user-menu";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
+import {
+  OrderAlertsProvider,
+  useOrderAlerts,
+} from "@/components/dashboard/order-alerts";
 import { cn } from "@/lib/utils";
 
 const NAV = [
@@ -32,6 +36,9 @@ const NAV = [
 
 function NavLinks({ onNavigate }: { onNavigate?: () => void }) {
   const pathname = usePathname();
+  const { orders, alerts } = useOrderAlerts();
+  const pendingCount = orders.filter((order) => order.status === "pending").length;
+  const unread = alerts.length;
   return (
     <nav className="flex flex-col gap-1">
       {NAV.map((item) => {
@@ -39,6 +46,7 @@ function NavLinks({ onNavigate }: { onNavigate?: () => void }) {
           item.href === "/dashboard"
             ? pathname === "/dashboard"
             : pathname.startsWith(item.href);
+        const isOrders = item.href === "/dashboard/orders";
         return (
           <Link
             key={item.href}
@@ -52,7 +60,20 @@ function NavLinks({ onNavigate }: { onNavigate?: () => void }) {
             )}
           >
             <item.icon className="size-4" aria-hidden />
-            {item.label}
+            <span className="flex-1">{item.label}</span>
+            {isOrders && pendingCount > 0 && (
+              <span
+                className={cn(
+                  "inline-flex min-w-5 items-center justify-center rounded-full px-1.5 text-[11px] font-semibold tabular-nums",
+                  unread > 0
+                    ? "animate-pulse bg-amber-500 text-white"
+                    : "bg-brand text-brand-foreground",
+                )}
+                aria-label={`${pendingCount} open orders`}
+              >
+                {pendingCount}
+              </span>
+            )}
           </Link>
         );
       })}
@@ -62,14 +83,17 @@ function NavLinks({ onNavigate }: { onNavigate?: () => void }) {
 
 export function DashboardShell({
   restaurant,
+  currency,
   children,
 }: {
   restaurant: { name: string; slug: string; logoUrl: string | null };
+  currency: string;
   children: React.ReactNode;
 }) {
   const [mobileOpen, setMobileOpen] = useState(false);
 
   return (
+    <OrderAlertsProvider currency={currency}>
     <div className="min-h-svh bg-muted/20 print:bg-white">
       <aside className="fixed inset-y-0 left-0 hidden w-60 flex-col border-r bg-background lg:flex print:hidden">
         <div className="flex h-16 items-center px-5">
@@ -166,5 +190,6 @@ export function DashboardShell({
         </SheetContent>
       </Sheet>
     </div>
+    </OrderAlertsProvider>
   );
 }

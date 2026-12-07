@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -51,6 +51,7 @@ import {
 } from "@/lib/order-status";
 import { PAYMENT_META, type PaymentMethod } from "@/lib/payment";
 import { ORDER_TYPE_META, isOrderType, type OrderType } from "@/lib/order-type";
+import { useOrderAlerts } from "@/components/dashboard/order-alerts";
 import { cn } from "@/lib/utils";
 
 export type BoardOrder = {
@@ -70,25 +71,6 @@ export type BoardOrder = {
   updatedAt?: string;
   items: { id: string; name: string; price: number; quantity: number }[];
 };
-
-type BoardAlert = {
-  id: string;
-  orderId: string;
-  kind: "new" | "update";
-  tableLabel: string;
-  total: number;
-  itemCount: number;
-  at: number;
-};
-
-/** Changes whenever the guest adds or removes dishes (not when staff change status). */
-function orderSignature(order: BoardOrder) {
-  const items = order.items
-    .map((item) => `${item.id}:${item.quantity}`)
-    .sort()
-    .join(",");
-  return `${order.total}|${items}`;
-}
 
 const COLUMNS: { status: OrderStatus; title: string; hint: string }[] = [
   { status: "pending", title: "New", hint: "Accept these first" },
@@ -114,58 +96,45 @@ function timeAgo(iso: string, now: number) {
 }
 
 export function OrdersBoard({
-  currency,
   initialOrders,
 }: {
-  currency: string;
   initialOrders: BoardOrder[];
 }) {
   const router = useRouter();
-  const [orders, setOrders] = useState(initialOrders);
+  const {
+    orders,
+    setOrders,
+    refreshing,
+    error,
+    refresh,
+    soundOn,
+    toggleSound,
+    alerts,
+    acknowledge,
+    acknowledgeAll,
+    currency,
+  } = useOrderAlerts();
   const [view, setView] = useState<"board" | "table">("board");
-  const [refreshing, setRefreshing] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [soundOn, setSoundOn] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [cancelTarget, setCancelTarget] = useState<BoardOrder | null>(null);
   const [cancelling, setCancelling] = useState(false);
   const [now, setNow] = useState(() => Date.now());
-  const [alerts, setAlerts] = useState<BoardAlert[]>([]);
   const [highlight, setHighlight] = useState<Record<string, number>>({});
   const [paymentTarget, setPaymentTarget] = useState<BoardOrder | null>(null);
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("cash");
   const [completing, setCompleting] = useState(false);
 
-  const audioRef = useRef<AudioContext | null>(null);
-  const signatures = useRef(
-    new Map(initialOrders.map((order) => [order.id, orderSignature(order)])),
-  );
-  const firstLoad = useRef(true);
-  const soundRef = useRef(true);
-
+  // Seed the global listener with the server-rendered orders so the page is
+  // populated instantly; the provider keeps them fresh from then on.
   useEffect(() => {
-    soundRef.current = soundOn;
-  }, [soundOn]);
-
-  useEffect(() => {
-    const stored = window.localStorage.getItem("tabled:sound");
-    if (stored === "off") setSoundOn(false);
+    if (initialOrders.length > 0) setOrders(initialOrders);
+    // Only seed once on mount.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
     const interval = window.setInterval(() => setNow(Date.now()), 30000);
     return () => window.clearInterval(interval);
-  }, []);
-
-  // Browsers block audio until the user interacts. Resume the audio context on
-  // the first click/tap anywhere so the alert chime can actually be heard.
-  useEffect(() => {
-    const unlock = () => {
-      const context = audioRef.current;
-      if (context && context.state === "suspended") void context.resume();
-    };
-    window.addEventListener("pointerdown", unlock);
-    return () => window.removeEventListener("pointerdown", unlock);
   }, []);
 
   const flashOrders = useCallback((ids: string[]) => {
@@ -188,158 +157,12 @@ export function OrdersBoard({
     }, 15300);
   }, []);
 
-  const playChime = useCallback(() => {
-    try {
-      const context =
-        audioRef.current ??
-        new (window.AudioContext ||
-          (window as unknown as { webkitAudioContext: typeof AudioContext })
-            .webkitAudioContext)();
-      audioRef.current = context;
-      if (context.state === "suspended") void context.resume();
-      const start = context.currentTime;
-      // Loud, insistent three-burst alarm so staff never miss a new order.
-      const pattern = [
-        { at: 0, frequency: 988 },
-        { at: 0.16, frequency: 1319 },
-        { at: 0.42, frequency: 988 },
-        { at: 0.58, frequency: 1319 },
-        { at: 0.84, frequency: 988 },
-        { at: 1.0, frequency: 1319 },
-      ];
-      for (const note of pattern) {
-        const oscillator = context.createOscillator();
-        const gain = context.createGain();
-        oscillator.type = "triangle";
-        oscillator.frequency.value = note.frequency;
-        const begin = start + note.at;
-        gain.gain.setValueAtTime(0.0001, begin);
-        gain.gain.exponentialRampToValueAtTime(0.6, begin + 0.02);
-        gain.gain.exponentialRampToValueAtTime(0.0001, begin + 0.15);
-        oscillator.connect(gain).connect(context.destination);
-        oscillator.start(begin);
-        oscillator.stop(begin + 0.17);
-      }
-    } catch {
-      // Audio is a nice-to-have; the board still works without it.
-    }
-  }, []);
-
-  // Show a real Android notification when a new order arrives while the
-  // dashboard is open in the Tabled app. (Background push needs FCM keys.)
-  const notifyNative = useCallback((title: string, body: string) => {
-    try {
-      const bridge = (
-        window as unknown as {
-          TabledNative?: { notifyOrder?: (t: string, b: string) => void };
-        }
-      ).TabledNative;
-      bridge?.notifyOrder?.(title, body);
-    } catch {
-      // Not running inside the app; the in-page alert still shows.
-    }
-  }, []);
-
-  const refresh = useCallback(async () => {
-    setRefreshing(true);
-    setError(null);
-    try {
-      const response = await fetch("/api/orders?filter=open", {
-        cache: "no-store",
-      });
-      const data = (await response.json()) as {
-        orders?: BoardOrder[];
-        error?: string;
-      };
-      if (!response.ok || !data.orders) {
-        setError(data.error ?? "We could not refresh orders.");
-        return;
-      }
-      const incoming = data.orders;
-      if (!firstLoad.current) {
-        const events: BoardAlert[] = [];
-        for (const order of incoming) {
-          const signature = orderSignature(order);
-          const previous = signatures.current.get(order.id);
-          const itemCount = order.items.reduce(
-            (sum, item) => sum + item.quantity,
-            0,
-          );
-          if (!previous) {
-            events.push({
-              id: `${order.id}-${Date.now()}-new`,
-              orderId: order.id,
-              kind: "new",
-              tableLabel: order.tableLabel,
-              total: order.total,
-              itemCount,
-              at: Date.now(),
-            });
-          } else if (previous !== signature) {
-            events.push({
-              id: `${order.id}-${Date.now()}-update`,
-              orderId: order.id,
-              kind: "update",
-              tableLabel: order.tableLabel,
-              total: order.total,
-              itemCount,
-              at: Date.now(),
-            });
-          }
-        }
-
-        if (events.length > 0) {
-          if (soundRef.current) playChime();
-          setAlerts(events);
-          flashOrders(events.map((event) => event.orderId));
-
-          const first = events[0];
-          const moreItems = events.some((event) => event.kind === "update");
-          notifyNative(
-            events.length === 1
-              ? first.kind === "new"
-                ? `New order · ${first.tableLabel}`
-                : `More items · ${first.tableLabel}`
-              : `${events.length} order updates`,
-            events.length === 1
-              ? `${first.itemCount} ${first.itemCount === 1 ? "item" : "items"} · ${formatMoney(first.total, currency)}`
-              : "New orders and add-more arrived.",
-          );
-          toast.success(
-            events.length === 1
-              ? first.kind === "new"
-                ? `New order from ${first.tableLabel}`
-                : `More items added · ${first.tableLabel}`
-              : `${events.length} order updates arrived`,
-            {
-              description:
-                events.length === 1
-                  ? `${first.itemCount} ${first.itemCount === 1 ? "item" : "items"} · ${formatMoney(first.total, currency)}`
-                  : moreItems
-                    ? "Guests added dishes to their bills. Open the board to check."
-                    : "Open the board to accept them.",
-              duration: 12000,
-            },
-          );
-        }
-      }
-      incoming.forEach((order) =>
-        signatures.current.set(order.id, orderSignature(order)),
-      );
-      firstLoad.current = false;
-      setOrders(incoming);
-      setNow(Date.now());
-    } catch {
-      setError("We could not reach the server. Check your connection.");
-    } finally {
-      setRefreshing(false);
-    }
-  }, [currency, playChime, notifyNative]);
-
+  // Flash any order that arrives in a global alert, on any dashboard page.
   useEffect(() => {
-    const interval = window.setInterval(refresh, 7000);
-    return () => window.clearInterval(interval);
-  }, [refresh]);
+    const ids = alerts.map((alert) => alert.orderId);
+    if (ids.length > 0) flashOrders(ids);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [alerts.length]);
 
   async function setStatus(
     order: BoardOrder,
@@ -416,16 +239,6 @@ export function OrdersBoard({
     });
     setCompleting(false);
     if (ok) setPaymentTarget(null);
-  }
-
-  function toggleSound() {
-    const next = !soundOn;
-    setSoundOn(next);
-    window.localStorage.setItem("tabled:sound", next ? "on" : "off");
-    if (next) {
-      playChime();
-      toast.success("Order sound is on.");
-    }
   }
 
   const openCount = orders.length;
@@ -718,8 +531,8 @@ export function OrdersBoard({
                       delete next[target.orderId];
                       return next;
                     });
+                    acknowledge(target.id);
                   }
-                  setAlerts((current) => current.slice(1));
                 }}
               >
                 Dismiss
@@ -729,7 +542,7 @@ export function OrdersBoard({
                 variant="ghost"
                 aria-label="Dismiss all alerts"
                 onClick={() => {
-                  setAlerts([]);
+                  acknowledgeAll();
                   setHighlight({});
                 }}
               >

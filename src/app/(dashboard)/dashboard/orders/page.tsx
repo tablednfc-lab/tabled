@@ -43,5 +43,5 @@ export default async function OrdersPage() {
     })),
   }));
 
-  return <OrdersBoard currency={restaurant.currency} initialOrders={initialOrders} />;
+  return <OrdersBoard initialOrders={initialOrders} />;
 }

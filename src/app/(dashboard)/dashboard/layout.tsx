@@ -18,6 +18,7 @@ export default async function DashboardLayout({
         slug: restaurant.slug,
         logoUrl: restaurant.logoUrl,
       }}
+      currency={restaurant.currency}
     >
       {children}
     </DashboardShell>
