@@ -59,9 +59,13 @@ export function BillPrintButton({ orderId }: { orderId: string }) {
 
       if (inApp && printer?.connectionType === "bluetooth") {
         const address = printer.bluetoothAddress ?? null;
-        const status = parse<{ connected?: boolean }>(bridge?.kotServiceStatus?.(), {
-          connected: false,
-        });
+        // The single BluetoothManager owns the one shared socket. Ask it for
+        // the real state and only connect if it is not already alive, so a bill
+        // never tears down a working KOT connection.
+        const status = parse<{ connected?: boolean; state?: string }>(
+          bridge?.bluetoothStatus?.(),
+          { connected: false },
+        );
 
         if (!status.connected) {
           if (!address) {

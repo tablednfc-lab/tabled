@@ -8,6 +8,10 @@ import android.os.Build
 class TabledApplication : Application() {
     override fun onCreate() {
         super.onCreate()
+        appContext = applicationContext
+        // Initialise the one shared Bluetooth manager before any Activity or
+        // WebView can ask for it, so the bridge is never "not ready".
+        BluetoothManager.init(this)
         createNotificationChannel()
     }
 
@@ -23,5 +27,11 @@ class TabledApplication : Application() {
             enableVibration(true)
         }
         manager.createNotificationChannel(channel)
+    }
+
+    companion object {
+        /** Application context, set in [onCreate]; used by the BT facade. */
+        var appContext: android.content.Context? = null
+            private set
     }
 }

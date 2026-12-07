@@ -44,6 +44,7 @@ class MainActivity : Activity() {
     private var updateCritical = false
     private var updateDownloading = false
     private var lastUpdateCode = 0
+    private var bridgeAttached = false
 
     private val appBaseUrl: String get() = BuildConfig.APP_URL
     private val allowedHost: String get() = Uri.parse(appBaseUrl).host ?: "tabled.co.in"
@@ -116,6 +117,13 @@ class MainActivity : Activity() {
         settings.userAgentString =
             settings.userAgentString + " TabledApp/${BuildConfig.VERSION_NAME};code=${BuildConfig.VERSION_CODE}"
 
+        // Attach the bridge before the first page loads so the dashboard never
+        // races the injection. It stays available across all navigations.
+        if (!bridgeAttached) {
+            webView.addJavascriptInterface(WebAppInterface(), "TabledNative")
+            bridgeAttached = true
+        }
+
         CookieManager.getInstance().setAcceptCookie(true)
         CookieManager.getInstance().setAcceptThirdPartyCookies(webView, true)
 
@@ -183,8 +191,13 @@ class MainActivity : Activity() {
     /** Exposes a tiny native bridge to the trusted Tabled origin only. */
     private fun attachBridgeIfNeeded(url: String) {
         if (Uri.parse(url).host != allowedHost) return
-        webView.removeJavascriptInterface("TabledNative")
-        webView.addJavascriptInterface(WebAppInterface(), "TabledNative")
+        // Add the interface once. addJavascriptInterface is scoped to the
+        // WebView (not the page), so it survives every navigation. Re-adding on
+        // each page load is what used to make the bridge flicker away mid-call.
+        if (!bridgeAttached) {
+            webView.addJavascriptInterface(WebAppInterface(), "TabledNative")
+            bridgeAttached = true
+        }
     }
 
     private inner class WebAppInterface {
@@ -215,24 +228,36 @@ class MainActivity : Activity() {
         fun platform(): String = "android"
 
         // Bluetooth Classic (ESC/POS) printing, used by the printer page.
+        // All calls go through the single application-level BluetoothManager so
+        // KOT and Final Bill share one socket.
         @JavascriptInterface
-        fun bluetoothSupported(): Boolean = BluetoothPrinter.isSupported(this@MainActivity)
+        fun bridgeVersion(): Int = BRIDGE_VERSION
 
         @JavascriptInterface
-        fun bluetoothScan(): String = BluetoothPrinter.listPaired(this@MainActivity)
+        fun bluetoothSupported(): Boolean = BluetoothManager.isSupported()
+
+        @JavascriptInterface
+        fun bluetoothPermission(): String = BluetoothManager.permissionState(this@MainActivity)
+
+        @JavascriptInterface
+        fun bluetoothState(): String = BluetoothManager.snapshot().state.wire
+
+        @JavascriptInterface
+        fun bluetoothScan(): String = BluetoothManager.listPaired(this@MainActivity)
 
         @JavascriptInterface
         fun bluetoothConnect(address: String): String =
-            BluetoothPrinter.connect(this@MainActivity, address)
+            BluetoothManager.connect(this@MainActivity, address)
 
         @JavascriptInterface
-        fun bluetoothDisconnect(): String = BluetoothPrinter.disconnect()
+        fun bluetoothDisconnect(): String = BluetoothManager.disconnect()
 
         @JavascriptInterface
-        fun bluetoothPrint(base64: String): String = BluetoothPrinter.print(base64)
+        fun bluetoothPrint(base64: String): String =
+            BluetoothManager.print(this@MainActivity, base64)
 
         @JavascriptInterface
-        fun bluetoothStatus(): String = BluetoothPrinter.status()
+        fun bluetoothStatus(): String = BluetoothManager.statusJson()
 
         // Persistent KOT printing runs in a foreground service so it keeps
         // going when the user leaves the Printer & KOT page.
@@ -618,5 +643,8 @@ class MainActivity : Activity() {
         @Volatile
         private var pushToken: String? = null
         private const val JSON_OK = "{\"ok\":true}"
+
+        /** Bumped whenever the native bridge contract changes. */
+        private const val BRIDGE_VERSION = 2
     }
 }

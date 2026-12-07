@@ -108,11 +108,12 @@ class KotPrinterService : Service() {
                     backoff = min(backoff * 2, MAX_BACKOFF_MS)
                     continue
                 }
-                val result = JSONObject(BluetoothPrinter.connect(this, address))
+                val result = JSONObject(
+                    BluetoothManager.connect(this, address, PrinterStore.name(this)),
+                )
                 if (result.optBoolean("ok")) {
                     connected = true
-                    currentName = result.optString("name", PrinterStore.name(this) ?: address)
-                    PrinterStore.savePrinter(this, address, currentName)
+                    currentName = PrinterStore.name(this) ?: address
                     backoff = POLL_MS
                     updateNotification("Connected", "Printing KOTs automatically.")
                 } else {
@@ -170,12 +171,17 @@ class KotPrinterService : Service() {
         val table = job.optJSONObject("snapshot")?.optString("tableLabel", "") ?: ""
         updateNotification("Printing…", "$kotType KOT${if (table.isNotBlank()) " · $table" else ""}")
 
-        val printResult = JSONObject(BluetoothPrinter.print(escpos))
+        // The manager reconnects and retries once on a stale socket, so a
+        // transient failure does not tear down a working connection.
+        val printResult = JSONObject(BluetoothManager.print(this, escpos))
         val ok = printResult.optBoolean("ok", false)
         if (!ok) {
-            connected = false
+            connected = BluetoothManager.isConnected()
             lastStatus = "Print failed"
-            updateNotification("Printer disconnected", "Trying to reconnect…")
+            updateNotification(
+                if (connected) "Connected · last print failed" else "Printer disconnected",
+                printResult.optString("error", "Trying to reconnect…"),
+            )
         }
 
         val payload = JSONObject()
@@ -303,7 +309,7 @@ class KotPrinterService : Service() {
         }
         connected = false
         try {
-            BluetoothPrinter.disconnect()
+            BluetoothManager.disconnect()
         } catch (ignored: Exception) {
             // Socket may already be gone.
         }
@@ -371,10 +377,12 @@ class KotPrinterService : Service() {
         }
 
         fun status(context: Context): String {
+            val snapshot = BluetoothManager.snapshot()
             return JSONObject()
                 .put("ok", true)
                 .put("enabled", PrinterStore.autoEnabled(context))
-                .put("connected", BluetoothPrinter.isConnected())
+                .put("connected", BluetoothManager.isConnected())
+                .put("state", snapshot.state.wire)
                 .put("name", PrinterStore.name(context) ?: JSONObject.NULL)
                 .put("address", PrinterStore.address(context) ?: JSONObject.NULL)
                 .toString()

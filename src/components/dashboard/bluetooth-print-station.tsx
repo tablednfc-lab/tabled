@@ -25,7 +25,10 @@ type BridgeResult = { ok?: boolean; error?: string };
 
 type NativeBridge = {
   platform?: () => string;
+  bridgeVersion?: () => number;
   bluetoothSupported?: () => boolean;
+  bluetoothPermission?: () => string;
+  bluetoothState?: () => string;
   bluetoothScan?: () => string;
   bluetoothConnect?: (address: string) => string;
   bluetoothDisconnect?: () => string;
@@ -36,6 +39,28 @@ type NativeBridge = {
   kotServiceStop?: () => string;
   kotServiceSavePrinter?: (address: string, name: string) => string;
   kotServiceStatus?: () => string;
+};
+
+type NativeStatus = {
+  ok?: boolean;
+  state?: string;
+  connected?: boolean;
+  enabled?: boolean;
+  name?: string | null;
+  address?: string | null;
+  error?: string | null;
+};
+
+const STATE_LABEL: Record<string, string> = {
+  not_paired: "Not paired",
+  paired: "Paired",
+  scanning: "Scanning",
+  connecting: "Connecting",
+  connected: "Connected",
+  disconnected: "Disconnected",
+  reconnecting: "Reconnecting",
+  printing: "Printing",
+  print_failed: "Print failed",
 };
 
 declare global {
@@ -80,6 +105,7 @@ export function BluetoothPrintStation({
   onSelect: (address: string, name: string) => void;
 }) {
   const [supported, setSupported] = useState<boolean | null>(null);
+  const unavailable = supported === false;
   const [printers, setPrinters] = useState<PairedPrinter[]>([]);
   const [selected, setSelected] = useState<PairedPrinter | null>(
     savedAddress ? { address: savedAddress, name: savedName ?? savedAddress } : null,
@@ -91,6 +117,8 @@ export function BluetoothPrintStation({
   const [running, setRunning] = useState(false);
   const [log, setLog] = useState<string[]>([]);
   const [serviceMode, setServiceMode] = useState(false);
+  const [nativeState, setNativeState] = useState<string>("disconnected");
+  const [bridgeReady, setBridgeReady] = useState(false);
 
   const runningRef = useRef(false);
   const connectedRef = useRef(false);
@@ -229,24 +257,38 @@ export function BluetoothPrintStation({
   const scan = useCallback(async () => {
     const native = bridge();
     if (!native?.bluetoothScan) {
-      toast.error("Bluetooth scanning is only available in the Tabled Android app.");
+      toast.error(
+        unavailable
+          ? "Bluetooth scanning is only available in the Tabled Android app."
+          : "The Android bridge is still starting. Try again in a moment.",
+      );
       return;
     }
     setScanning(true);
+    setNativeState("scanning");
     try {
       const raw = native.bluetoothScan();
       const result = parse<{
         ok?: boolean;
         error?: string;
+        code?: string;
         printers?: PairedPrinter[];
       }>(raw, { ok: false, error: "Could not read paired devices." });
       if (!result.ok) {
-        toast.error(result.error ?? "Could not read paired devices.");
-        addLog(result.error ?? "Scan failed.");
+        const message =
+          result.code === "permission_denied"
+            ? "Allow Nearby devices for Tabled in Android settings, then scan again."
+            : result.code === "bluetooth_off"
+              ? "Turn Bluetooth on, then scan again."
+              : (result.error ?? "Could not read paired devices.");
+        toast.error(message);
+        addLog(message);
+        setNativeState("paired");
         return;
       }
       const found = result.printers ?? [];
       setPrinters(found);
+      setNativeState(found.length > 0 ? "paired" : "not_paired");
       addLog(
         found.length === 0
           ? "No paired devices found. Pair the printer in Android settings first."
@@ -254,16 +296,19 @@ export function BluetoothPrintStation({
       );
     } catch {
       toast.error("Bluetooth scanning failed.");
+      addLog("Scan failed: the Android bridge did not respond.");
+      setNativeState("paired");
     } finally {
       setScanning(false);
     }
-  }, [addLog]);
+  }, [addLog, unavailable]);
 
   const connect = useCallback(
     async (printer: PairedPrinter) => {
       const native = bridge();
       if (!native) return;
       setConnecting(true);
+      setNativeState("connecting");
       setSelected(printer);
       selectedRef.current = printer;
       addLog(`Connecting to ${printer.name}…`);
@@ -275,12 +320,14 @@ export function BluetoothPrintStation({
           native.kotServiceStart?.(printer.address, printer.name);
           connectedRef.current = true;
           setConnected(true);
+          setNativeState("connected");
           onSelect(printer.address, printer.name);
           void persist(printer.address, printer.name, true);
           addLog(`Printer selected. The background service will keep it connected.`);
           toast.success(`Printer selected: ${printer.name}.`);
         } catch {
           toast.error("Could not start background printing.");
+          setNativeState("disconnected");
         } finally {
           setConnecting(false);
         }
@@ -295,16 +342,19 @@ export function BluetoothPrintStation({
         if (!result.ok) {
           toast.error(result.error ?? "Could not connect to the printer.");
           addLog(`Connect failed: ${result.error ?? "unknown error"}.`);
+          setNativeState("disconnected");
           return;
         }
         connectedRef.current = true;
         setConnected(true);
+        setNativeState("connected");
         onSelect(printer.address, printer.name);
         void persist(printer.address, printer.name, true);
         addLog(`Connected to ${printer.name}.`);
         toast.success(`Connected to ${printer.name}.`);
       } catch {
         toast.error("Could not connect to the printer.");
+        setNativeState("disconnected");
       } finally {
         setConnecting(false);
       }
@@ -331,6 +381,7 @@ export function BluetoothPrintStation({
     connectedRef.current = false;
     setConnected(false);
     if (selected) void persist(selected.address, selected.name, false);
+    setNativeState("disconnected");
     addLog("Disconnected.");
   }, [addLog, persist, selected, stop]);
 
@@ -353,11 +404,16 @@ export function BluetoothPrintStation({
     }
   }, [addLog, pollOnce]);
 
-  // Detect the native bridge (it is injected after the page finishes loading).
+  // Detect the native bridge. The bridge is injected by the Android app before
+  // the page loads, so it should be present immediately; we still retry on
+  // focus/visibility so a slow WebView or a cold start never leaves the page
+  // stuck showing "needs the Android app".
   useEffect(() => {
     let cancelled = false;
     let attempts = 0;
-    const check = () => {
+    let timer: number | null = null;
+
+    const detect = () => {
       if (cancelled) return;
       const native = bridge();
       if (native?.bluetoothScan) {
@@ -376,19 +432,81 @@ export function BluetoothPrintStation({
         serviceModeRef.current = svc;
         setServiceMode(svc);
         setSupported(isSupported);
+        setBridgeReady(true);
+        addLog(
+          `Android bridge v${native.bridgeVersion?.() ?? 1} ready (permission: ${
+            native.bluetoothPermission?.() ?? "unknown"
+          }).`,
+        );
         return;
       }
-      if (attempts++ < 30) {
-        window.setTimeout(check, 200);
+      // Keep trying while the page is alive, with a short interval. Never
+      // permanently declare "not available" while the app may still inject it.
+      if (attempts++ < 100) {
+        timer = window.setTimeout(detect, 250);
       } else {
         setSupported(false);
       }
     };
-    check();
+
+    const onVisible = () => {
+      if (document.visibilityState === "visible" && !bridge()?.bluetoothScan) {
+        attempts = 0;
+        detect();
+      }
+    };
+
+    detect();
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("focus", onVisible);
     return () => {
       cancelled = true;
+      if (timer) window.clearTimeout(timer);
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("focus", onVisible);
     };
-  }, []);
+  }, [addLog]);
+
+  // Mirror the native manager's real connection state into the UI. The state
+  // comes from the actual socket, so "Connected" is never shown just because a
+  // printer was previously selected.
+  useEffect(() => {
+    if (!bridgeReady) return;
+    let cancelled = false;
+    let handle: number | null = null;
+
+    const tick = () => {
+      if (cancelled) return;
+      try {
+        const status = parse<NativeStatus>(bridge()?.bluetoothStatus?.(), {});
+        if (status.state) setNativeState(status.state);
+        if (!serviceModeRef.current) {
+          const isConnected = Boolean(status.connected);
+          setConnected(isConnected);
+          connectedRef.current = isConnected;
+          if (status.address) {
+            const printer = {
+              address: status.address,
+              name: status.name ?? status.address,
+            };
+            selectedRef.current = printer;
+            setSelected((current) =>
+              current?.address === printer.address ? current : printer,
+            );
+          }
+        }
+      } catch {
+        // Bridge went away mid-call; the next tick retries.
+      }
+      if (!cancelled) handle = window.setTimeout(tick, 2000);
+    };
+
+    tick();
+    return () => {
+      cancelled = true;
+      if (handle) window.clearTimeout(handle);
+    };
+  }, [bridgeReady]);
 
   // Reconnect to the saved printer automatically when the app opens. In
   // service mode the native service owns the connection, so just mark it.
@@ -414,11 +532,13 @@ export function BluetoothPrintStation({
           ok?: boolean;
           enabled?: boolean;
           connected?: boolean;
+          state?: string;
           name?: string | null;
           address?: string | null;
         }>(bridge()?.kotServiceStatus?.(), { ok: false, enabled: false, connected: false });
         setConnected(Boolean(status.connected));
         connectedRef.current = Boolean(status.connected);
+        if (status.state) setNativeState(status.state);
         setRunning(Boolean(status.enabled));
         runningRef.current = Boolean(status.enabled);
         if (status.address) {
@@ -475,24 +595,27 @@ export function BluetoothPrintStation({
     };
   }, []);
 
-  if (supported === false) {
-    return (
-      <div className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-3 text-sm text-amber-900">
-        <p className="font-medium">Bluetooth printing needs the Tabled Android app</p>
-        <p className="mt-1 text-xs">
-          Open this dashboard inside the Tabled Android app on the phone that is
-          paired with the printer. Browser, Network and USB printing keep working
-          as before. Only Bluetooth Classic ESC/POS printers are supported.
-        </p>
-      </div>
-    );
-  }
-
   return (
     <div className="space-y-3">
+      {unavailable && (
+        <div className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-3 text-sm text-amber-900">
+          <p className="font-medium">Bluetooth printing needs the Tabled Android app</p>
+          <p className="mt-1 text-xs">
+            Open this dashboard inside the Tabled Android app on the phone that is
+            paired with the printer. Browser, Network and USB printing keep working
+            as before. Only Bluetooth Classic ESC/POS printers are supported.
+          </p>
+        </div>
+      )}
+
       <div className="flex flex-wrap items-center gap-2">
-        <Button variant="outline" onClick={scan} disabled={scanning || supported === null}>
-          {scanning ? (
+        <Button
+          variant="outline"
+          onClick={scan}
+          disabled={scanning || !bridgeReady}
+          title={unavailable ? "Open the Tabled Android app to scan" : undefined}
+        >
+          {scanning || !bridgeReady ? (
             <Loader2 className="size-4 animate-spin" aria-hidden />
           ) : (
             <RefreshCw className="size-4" aria-hidden />
@@ -505,7 +628,11 @@ export function BluetoothPrintStation({
             "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium",
             connected
               ? "border-emerald-200 bg-emerald-50 text-emerald-800"
-              : "border-amber-200 bg-amber-50 text-amber-800",
+              : nativeState === "reconnecting" || nativeState === "connecting"
+                ? "border-blue-200 bg-blue-50 text-blue-800"
+                : nativeState === "print_failed"
+                  ? "border-rose-200 bg-rose-50 text-rose-800"
+                  : "border-amber-200 bg-amber-50 text-amber-800",
           )}
         >
           {connected ? (
@@ -513,7 +640,9 @@ export function BluetoothPrintStation({
           ) : (
             <BluetoothOff className="size-3.5" aria-hidden />
           )}
-          {connected ? `Connected${selected ? `: ${selected.name}` : ""}` : "Not connected"}
+          {connected
+            ? `Connected${selected ? `: ${selected.name}` : ""}`
+            : (STATE_LABEL[nativeState] ?? "Not connected")}
         </span>
 
         {connected && (
