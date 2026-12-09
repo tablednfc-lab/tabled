@@ -1,9 +1,11 @@
-import { relations } from "drizzle-orm";
+import { relations, sql } from "drizzle-orm";
 import {
   boolean,
+  check,
   index,
   integer,
   jsonb,
+  numeric,
   pgTable,
   text,
   timestamp,
@@ -334,6 +336,91 @@ export const deviceTokens = pgTable(
   ],
 );
 
+/**
+ * Manual inventory: the stock master. `currentQuantity` is a cached on-hand
+ * value in the item's own unit; the append-only `stock_movements` ledger is
+ * the permanent source of truth and must be updated atomically with it.
+ * Quantities use NUMERIC(14,3) — never floating point.
+ */
+export const inventoryItems = pgTable(
+  "inventory_items",
+  {
+    id: id(),
+    restaurantId: text("restaurant_id")
+      .notNull()
+      .references(() => restaurants.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    sku: text("sku"),
+    category: text("category").notNull(),
+    unit: text("unit").notNull(),
+    currentQuantity: numeric("current_quantity", { precision: 14, scale: 3 })
+      .notNull()
+      .default("0"),
+    reorderLevel: numeric("reorder_level", { precision: 14, scale: 3 })
+      .notNull()
+      .default("0"),
+    unitCost: integer("unit_cost"),
+    isActive: boolean("is_active").notNull().default(true),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at")
+      .defaultNow()
+      .$onUpdate(() => new Date())
+      .notNull(),
+  },
+  (table) => [
+    index("inventory_items_restaurantId_idx").on(table.restaurantId),
+    // SKU is optional; Postgres allows multiple NULLs under a unique index, so
+    // this only enforces uniqueness when a SKU is actually provided.
+    uniqueIndex("inventory_items_restaurantId_sku_idx").on(
+      table.restaurantId,
+      table.sku,
+    ),
+    check(
+      "inventory_items_unit_check",
+      sql`${table.unit} in ('kg','g','litre','ml','piece','packet','bottle','box','dozen')`,
+    ),
+    check("inventory_items_currentQuantity_check", sql`${table.currentQuantity} >= 0`),
+    check("inventory_items_reorderLevel_check", sql`${table.reorderLevel} >= 0`),
+    check("inventory_items_unitCost_check", sql`${table.unitCost} is null or ${table.unitCost} >= 0`),
+  ],
+);
+
+/**
+ * Append-only stock ledger. `quantity` is NUMERIC(14,3); sign/interpretation
+ * per movement `type` is defined by the future API layer. `createdBy` records
+ * which owner user performed the manual movement.
+ */
+export const stockMovements = pgTable(
+  "stock_movements",
+  {
+    id: id(),
+    restaurantId: text("restaurant_id")
+      .notNull()
+      .references(() => restaurants.id, { onDelete: "cascade" }),
+    inventoryItemId: text("inventory_item_id")
+      .notNull()
+      .references(() => inventoryItems.id, { onDelete: "cascade" }),
+    type: text("type").notNull(),
+    quantity: numeric("quantity", { precision: 14, scale: 3 }).notNull(),
+    reason: text("reason").notNull(),
+    note: text("note"),
+    reference: text("reference"),
+    createdBy: text("created_by")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (table) => [
+    index("stock_movements_restaurantId_idx").on(table.restaurantId),
+    index("stock_movements_inventoryItemId_idx").on(table.inventoryItemId),
+    index("stock_movements_createdAt_idx").on(table.createdAt),
+    check(
+      "stock_movements_type_check",
+      sql`${table.type} in ('in','out','adjust','waste')`,
+    ),
+  ],
+);
+
 export const restaurantsRelations = relations(restaurants, ({ one, many }) => ({
   owner: one(user, {
     fields: [restaurants.ownerId],
@@ -343,6 +430,8 @@ export const restaurantsRelations = relations(restaurants, ({ one, many }) => ({
   items: many(menuItems),
   tables: many(restaurantTables),
   orders: many(orders),
+  inventoryItems: many(inventoryItems),
+  stockMovements: many(stockMovements),
   subscription: one(subscriptions, {
     fields: [restaurants.id],
     references: [subscriptions.restaurantId],
@@ -432,6 +521,35 @@ export const orderItemsRelations = relations(orderItems, ({ one }) => ({
   }),
 }));
 
+export const inventoryItemsRelations = relations(
+  inventoryItems,
+  ({ one, many }) => ({
+    restaurant: one(restaurants, {
+      fields: [inventoryItems.restaurantId],
+      references: [restaurants.id],
+    }),
+    movements: many(stockMovements),
+  }),
+);
+
+export const stockMovementsRelations = relations(
+  stockMovements,
+  ({ one }) => ({
+    restaurant: one(restaurants, {
+      fields: [stockMovements.restaurantId],
+      references: [restaurants.id],
+    }),
+    inventoryItem: one(inventoryItems, {
+      fields: [stockMovements.inventoryItemId],
+      references: [inventoryItems.id],
+    }),
+    createdByUser: one(user, {
+      fields: [stockMovements.createdBy],
+      references: [user.id],
+    }),
+  }),
+);
+
 export type Subscription = typeof subscriptions.$inferSelect;
 export type Restaurant = typeof restaurants.$inferSelect;
 export type NewRestaurant = typeof restaurants.$inferInsert;
@@ -449,3 +567,7 @@ export type OrderRequest = typeof orderRequests.$inferSelect;
 export type NewOrderRequest = typeof orderRequests.$inferInsert;
 export type DiningSession = typeof diningSessions.$inferSelect;
 export type NewDiningSession = typeof diningSessions.$inferInsert;
+export type InventoryItem = typeof inventoryItems.$inferSelect;
+export type NewInventoryItem = typeof inventoryItems.$inferInsert;
+export type StockMovement = typeof stockMovements.$inferSelect;
+export type NewStockMovement = typeof stockMovements.$inferInsert;
