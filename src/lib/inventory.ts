@@ -40,11 +40,17 @@ export class InventoryNotFoundError extends InventoryValidationError {
 }
 
 export function isUniqueViolation(error: unknown): boolean {
+  const codeOf = (value: unknown): string | undefined =>
+    typeof value === "object" && value !== null && "code" in value
+      ? (value as { code?: string }).code
+      : undefined;
+  if (codeOf(error) === "23505") return true;
+  // Drizzle wraps driver errors, exposing the pg error as `cause`.
   return (
     typeof error === "object" &&
     error !== null &&
-    "code" in error &&
-    (error as { code?: string }).code === "23505"
+    "cause" in error &&
+    codeOf((error as { cause?: unknown }).cause) === "23505"
   );
 }
 
