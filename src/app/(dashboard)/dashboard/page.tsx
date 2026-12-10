@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import { and, count, desc, eq, gte } from "drizzle-orm";
 import {
   ArrowRight,
+  AlertTriangle,
   ClipboardList,
   IndianRupee,
   QrCode,
@@ -14,6 +15,7 @@ import { menuItems, orders, restaurantTables, subscriptions } from "@/lib/db/sch
 import { getOwnerRestaurant, requireUser } from "@/lib/session";
 import { effectiveStatus } from "@/lib/subscriptions";
 import { formatMoney } from "@/lib/money";
+import { getInventorySummary } from "@/lib/inventory";
 import { isOrderStatus, type OrderStatus } from "@/lib/order-status";
 import { OrderStatusBadge } from "@/components/order-status-badge";
 import { Button } from "@/components/ui/button";
@@ -51,10 +53,18 @@ export default async function DashboardPage() {
     }),
   ]);
 
+  // Inventory tables may not exist until the migration is applied, so never let
+  // the overview page fail because of it.
+  const inventoryAlert = await getInventorySummary(restaurant.id)
+    .then((summary) => ({
+      low: summary.lowStockCount,
+      out: summary.outOfStockCount,
+    }))
+    .catch(() => null);
+
   const activeOrders = todayOrders.filter(
     (order) => order.status !== "cancelled" && order.status !== "completed",
-  );
-  const revenue = todayOrders
+  );  const revenue = todayOrders
     .filter((order) => order.status !== "cancelled")
     .reduce((sum, order) => sum + order.total, 0);
   const totalItems = Number(itemCount[0]?.value ?? 0);
@@ -163,6 +173,34 @@ export default async function DashboardPage() {
           </div>
         );
       })()}
+
+      {inventoryAlert && (inventoryAlert.low > 0 || inventoryAlert.out > 0) && (
+        <Link
+          href="/dashboard/inventory"
+          className="flex flex-col gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900 transition-colors hover:bg-amber-100 sm:flex-row sm:items-center sm:justify-between"
+        >
+          <p className="flex items-center gap-2">
+            <AlertTriangle className="size-4 shrink-0" aria-hidden />
+            <span>
+              {inventoryAlert.out > 0 && (
+                <>
+                  {inventoryAlert.out} item
+                  {inventoryAlert.out === 1 ? "" : "s"} out of stock
+                  {inventoryAlert.low > 0 ? " · " : ""}
+                </>
+              )}
+              {inventoryAlert.low > 0 && (
+                <>
+                  {inventoryAlert.low} low on stock
+                </>
+              )}
+            </span>
+          </p>
+          <span className="shrink-0 font-medium underline underline-offset-4">
+            Open inventory
+          </span>
+        </Link>
+      )}
 
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         {stats.map((stat) => (

@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   ArrowUpRight,
+  Boxes,
   ClipboardList,
   CreditCard,
   LayoutDashboard,
@@ -28,6 +29,7 @@ const NAV = [
   { href: "/dashboard", label: "Overview", icon: LayoutDashboard },
   { href: "/dashboard/orders", label: "Live orders", icon: ClipboardList },
   { href: "/dashboard/menu", label: "Menu", icon: UtensilsCrossed },
+  { href: "/dashboard/inventory", label: "Inventory", icon: Boxes },
   { href: "/dashboard/tables", label: "Tables & QR", icon: QrCode },
   { href: "/dashboard/printer", label: "Printer & KOT", icon: Printer },
   { href: "/dashboard/billing", label: "Billing", icon: CreditCard },
