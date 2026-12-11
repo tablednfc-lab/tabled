@@ -26,8 +26,8 @@ android {
         applicationId = "in.co.tabled.app"
         minSdk = 24
         targetSdk = 34
-        versionCode = 10
-        versionName = "1.3.6"
+        versionCode = 11
+        versionName = "1.3.7"
 
         buildConfigField("String", "APP_URL", "\"https://tabled.co.in\"")
     }

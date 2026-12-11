@@ -42,7 +42,6 @@ class MainActivity : Activity() {
     private var filePathCallback: ValueCallback<Array<Uri>>? = null
     private var updateOverlay: View? = null
     private var updateCritical = false
-    private var updateDownloading = false
     private var lastUpdateCode = 0
     private var bridgeAttached = false
 
@@ -493,36 +492,21 @@ class MainActivity : Activity() {
         }
 
         val updateButton = android.widget.Button(this).apply {
-            text = "Update Now"
+            text = "Download Update"
             textSize = 15f
             isAllCaps = false
             setTextColor(Color.WHITE)
             setBackgroundColor(Color.parseColor("#C15627"))
             setOnClickListener {
-                if (updateDownloading) return@setOnClickListener
                 if (info.apkUrl == null) {
                     showError("No download link is available. Ask your manager for the update.")
                     return@setOnClickListener
                 }
-                if (!UpdateManager.canInstall(this@MainActivity)) {
-                    showError("Allow \"Install unknown apps\" for Tabled, then tap Update Now again.")
-                    UpdateManager.openInstallPermissionSettings(this@MainActivity)
+                if (!UpdateManager.openDownload(this@MainActivity, info.apkUrl)) {
+                    showError("Could not open the download page. Ask your manager for the update.")
                     return@setOnClickListener
                 }
-                updateDownloading = true
-                isEnabled = false
-                text = "Starting download…"
-                UpdateManager.downloadAndInstall(
-                    this@MainActivity,
-                    info,
-                    onProgress = { percent -> text = "Downloading… $percent%" },
-                    onError = { message ->
-                        updateDownloading = false
-                        isEnabled = true
-                        text = "Update Now"
-                        showError(message)
-                    },
-                )
+                hideUpdateScreen()
             }
         }
         container.addView(
@@ -560,7 +544,6 @@ class MainActivity : Activity() {
     private fun hideUpdateScreen() {
         updateOverlay?.let { rootView.removeView(it) }
         updateOverlay = null
-        updateDownloading = false
         webView.visibility = View.VISIBLE
     }
 
