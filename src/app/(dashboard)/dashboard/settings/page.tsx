@@ -31,6 +31,7 @@ export default async function SettingsPage() {
           currency: restaurant.currency,
           taxPercent: restaurant.taxPercent,
           theme: restaurant.theme,
+          businessType: restaurant.businessType,
           isActive: restaurant.isActive,
           acceptTakeaway: restaurant.acceptTakeaway,
           acceptDelivery: restaurant.acceptDelivery,

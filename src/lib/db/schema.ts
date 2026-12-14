@@ -38,6 +38,7 @@ export const restaurants = pgTable(
     currency: text("currency").notNull().default("INR"),
     taxPercent: integer("tax_percent").notNull().default(0),
     theme: text("theme").notNull().default("ember"),
+    businessType: text("business_type").notNull().default("restaurant"),
     isActive: boolean("is_active").notNull().default(true),
     acceptTakeaway: boolean("accept_takeaway").notNull().default(false),
     acceptDelivery: boolean("accept_delivery").notNull().default(false),
@@ -204,6 +205,9 @@ export const orders = pgTable(
       onDelete: "set null",
     }),
     tableLabel: text("table_label").notNull(),
+    roomId: text("room_id").references(() => hotelRooms.id, {
+      onDelete: "set null",
+    }),
     orderType: text("order_type").notNull().default("dine-in"),
     customerName: text("customer_name"),
     customerPhone: text("customer_phone"),
@@ -421,6 +425,201 @@ export const stockMovements = pgTable(
   ],
 );
 
+/**
+ * Hotel rooms. Each room gets a cryptographically random, unguessable QR token
+ * used by guest pages (`/h/[token]`). The token is revoked by setting
+ * `qrRevokedAt` (e.g. when regenerating), and deactivated by `isActive`.
+ * Rooms are never hard-deleted from the dashboard — use `isActive`.
+ */
+export const hotelRooms = pgTable(
+  "hotel_rooms",
+  {
+    id: id(),
+    restaurantId: text("restaurant_id")
+      .notNull()
+      .references(() => restaurants.id, { onDelete: "cascade" }),
+    label: text("label").notNull(),
+    floor: text("floor"),
+    roomType: text("room_type"),
+    status: text("status").notNull().default("available"),
+    qrToken: text("qr_token").notNull(),
+    qrRevokedAt: timestamp("qr_revoked_at"),
+    isActive: boolean("is_active").notNull().default(true),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at")
+      .defaultNow()
+      .$onUpdate(() => new Date())
+      .notNull(),
+  },
+  (table) => [
+    uniqueIndex("hotel_rooms_qrToken_idx").on(table.qrToken),
+    uniqueIndex("hotel_rooms_restaurant_label_idx").on(
+      table.restaurantId,
+      table.label,
+    ),
+    index("hotel_rooms_restaurantId_idx").on(table.restaurantId),
+    check(
+      "hotel_rooms_status_check",
+      sql`${table.status} in ('available','occupied','cleaning','maintenance')`,
+    ),
+  ],
+);
+
+/**
+ * Guest services a hotel offers (towels, cleaning, water, ...). `isPaid`
+ * services post a payable charge to the room folio; free services do not.
+ * `price` is in minor units (paise).
+ */
+export const hotelServices = pgTable(
+  "hotel_services",
+  {
+    id: id(),
+    restaurantId: text("restaurant_id")
+      .notNull()
+      .references(() => restaurants.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    isPaid: boolean("is_paid").notNull().default(false),
+    price: integer("price").notNull().default(0),
+    isActive: boolean("is_active").notNull().default(true),
+    sortOrder: integer("sort_order").notNull().default(0),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at")
+      .defaultNow()
+      .$onUpdate(() => new Date())
+      .notNull(),
+  },
+  (table) => [index("hotel_services_restaurantId_idx").on(table.restaurantId)],
+);
+
+/**
+ * A guest's stay in a room. Opening a stay marks the room occupied; the room
+ * only returns to `available` when the owner completes checkout. Food orders
+ * and paid service requests attach to the open stay for billing.
+ */
+export const hotelStays = pgTable(
+  "hotel_stays",
+  {
+    id: id(),
+    restaurantId: text("restaurant_id")
+      .notNull()
+      .references(() => restaurants.id, { onDelete: "cascade" }),
+    roomId: text("room_id").references(() => hotelRooms.id, {
+      onDelete: "set null",
+    }),
+    roomLabel: text("room_label").notNull(),
+    guestName: text("guest_name"),
+    guestPhone: text("guest_phone"),
+    status: text("status").notNull().default("open"),
+    openedAt: timestamp("opened_at").defaultNow().notNull(),
+    closedAt: timestamp("closed_at"),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (table) => [
+    index("hotel_stays_restaurantId_idx").on(table.restaurantId),
+    index("hotel_stays_roomId_idx").on(table.roomId),
+    index("hotel_stays_status_idx").on(table.status),
+    check("hotel_stays_status_check", sql`${table.status} in ('open','closed')`),
+  ],
+);
+
+/**
+ * Guest service requests raised from a room QR. `serviceName` is a snapshot so
+ * history survives service edits/deletions. Free services never produce a
+ * folio charge.
+ */
+export const hotelRequests = pgTable(
+  "hotel_requests",
+  {
+    id: id(),
+    restaurantId: text("restaurant_id")
+      .notNull()
+      .references(() => restaurants.id, { onDelete: "cascade" }),
+    roomId: text("room_id").references(() => hotelRooms.id, {
+      onDelete: "set null",
+    }),
+    roomLabel: text("room_label").notNull(),
+    stayId: text("stay_id").references(() => hotelStays.id, {
+      onDelete: "set null",
+    }),
+    serviceId: text("service_id").references(() => hotelServices.id, {
+      onDelete: "set null",
+    }),
+    serviceName: text("service_name").notNull(),
+    isPaid: boolean("is_paid").notNull().default(false),
+    amount: integer("amount").notNull().default(0),
+    quantity: integer("quantity").notNull().default(1),
+    note: text("note"),
+    status: text("status").notNull().default("pending"),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at")
+      .defaultNow()
+      .$onUpdate(() => new Date())
+      .notNull(),
+  },
+  (table) => [
+    index("hotel_requests_restaurantId_idx").on(table.restaurantId),
+    index("hotel_requests_roomId_idx").on(table.roomId),
+    index("hotel_requests_stayId_idx").on(table.stayId),
+    index("hotel_requests_status_idx").on(table.status),
+    index("hotel_requests_createdAt_idx").on(table.createdAt),
+    check(
+      "hotel_requests_status_check",
+      sql`${table.status} in ('pending','accepted','in_progress','completed','rejected')`,
+    ),
+    check("hotel_requests_quantity_check", sql`${table.quantity} > 0`),
+  ],
+);
+
+/**
+ * Append-only folio ledger for a stay. `amount` is the line total in minor
+ * units (paise). Food orders post a `food` charge; paid services post a
+ * `service` charge. Free services never create a row.
+ */
+export const hotelFolioCharges = pgTable(
+  "hotel_folio_charges",
+  {
+    id: id(),
+    restaurantId: text("restaurant_id")
+      .notNull()
+      .references(() => restaurants.id, { onDelete: "cascade" }),
+    stayId: text("stay_id")
+      .notNull()
+      .references(() => hotelStays.id, { onDelete: "cascade" }),
+    roomId: text("room_id").references(() => hotelRooms.id, {
+      onDelete: "set null",
+    }),
+    roomLabel: text("room_label").notNull(),
+    orderId: text("order_id").references(() => orders.id, {
+      onDelete: "set null",
+    }),
+    requestId: text("request_id").references(() => hotelRequests.id, {
+      onDelete: "set null",
+    }),
+    kind: text("kind").notNull().default("food"),
+    description: text("description").notNull(),
+    quantity: integer("quantity").notNull().default(1),
+    amount: integer("amount").notNull(),
+    isPaid: boolean("is_paid").notNull().default(false),
+    paidAt: timestamp("paid_at"),
+    paymentMethod: text("payment_method"),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (table) => [
+    index("hotel_folio_charges_restaurantId_idx").on(table.restaurantId),
+    index("hotel_folio_charges_stayId_idx").on(table.stayId),
+    index("hotel_folio_charges_isPaid_idx").on(table.isPaid),
+    check(
+      "hotel_folio_charges_kind_check",
+      sql`${table.kind} in ('food','service')`,
+    ),
+    check("hotel_folio_charges_quantity_check", sql`${table.quantity} > 0`),
+    check(
+      "hotel_folio_charges_paymentMethod_check",
+      sql`${table.paymentMethod} is null or ${table.paymentMethod} in ('cash','upi','card')`,
+    ),
+  ],
+);
+
 export const restaurantsRelations = relations(restaurants, ({ one, many }) => ({
   owner: one(user, {
     fields: [restaurants.ownerId],
@@ -430,6 +629,11 @@ export const restaurantsRelations = relations(restaurants, ({ one, many }) => ({
   items: many(menuItems),
   tables: many(restaurantTables),
   orders: many(orders),
+  hotelRooms: many(hotelRooms),
+  hotelServices: many(hotelServices),
+  hotelStays: many(hotelStays),
+  hotelRequests: many(hotelRequests),
+  hotelFolioCharges: many(hotelFolioCharges),
   inventoryItems: many(inventoryItems),
   stockMovements: many(stockMovements),
   subscription: one(subscriptions, {
@@ -507,6 +711,10 @@ export const ordersRelations = relations(orders, ({ one, many }) => ({
     fields: [orders.tableId],
     references: [restaurantTables.id],
   }),
+  room: one(hotelRooms, {
+    fields: [orders.roomId],
+    references: [hotelRooms.id],
+  }),
   items: many(orderItems),
 }));
 
@@ -550,6 +758,84 @@ export const stockMovementsRelations = relations(
   }),
 );
 
+export const hotelRoomsRelations = relations(hotelRooms, ({ one, many }) => ({
+  restaurant: one(restaurants, {
+    fields: [hotelRooms.restaurantId],
+    references: [restaurants.id],
+  }),
+  stays: many(hotelStays),
+  requests: many(hotelRequests),
+  orders: many(orders),
+}));
+
+export const hotelServicesRelations = relations(hotelServices, ({ one }) => ({
+  restaurant: one(restaurants, {
+    fields: [hotelServices.restaurantId],
+    references: [restaurants.id],
+  }),
+}));
+
+export const hotelStaysRelations = relations(
+  hotelStays,
+  ({ one, many }) => ({
+    restaurant: one(restaurants, {
+      fields: [hotelStays.restaurantId],
+      references: [restaurants.id],
+    }),
+    room: one(hotelRooms, {
+      fields: [hotelStays.roomId],
+      references: [hotelRooms.id],
+    }),
+    requests: many(hotelRequests),
+    charges: many(hotelFolioCharges),
+  }),
+);
+
+export const hotelRequestsRelations = relations(hotelRequests, ({ one }) => ({
+  restaurant: one(restaurants, {
+    fields: [hotelRequests.restaurantId],
+    references: [restaurants.id],
+  }),
+  room: one(hotelRooms, {
+    fields: [hotelRequests.roomId],
+    references: [hotelRooms.id],
+  }),
+  stay: one(hotelStays, {
+    fields: [hotelRequests.stayId],
+    references: [hotelStays.id],
+  }),
+  service: one(hotelServices, {
+    fields: [hotelRequests.serviceId],
+    references: [hotelServices.id],
+  }),
+}));
+
+export const hotelFolioChargesRelations = relations(
+  hotelFolioCharges,
+  ({ one }) => ({
+    restaurant: one(restaurants, {
+      fields: [hotelFolioCharges.restaurantId],
+      references: [restaurants.id],
+    }),
+    stay: one(hotelStays, {
+      fields: [hotelFolioCharges.stayId],
+      references: [hotelStays.id],
+    }),
+    room: one(hotelRooms, {
+      fields: [hotelFolioCharges.roomId],
+      references: [hotelRooms.id],
+    }),
+    order: one(orders, {
+      fields: [hotelFolioCharges.orderId],
+      references: [orders.id],
+    }),
+    request: one(hotelRequests, {
+      fields: [hotelFolioCharges.requestId],
+      references: [hotelRequests.id],
+    }),
+  }),
+);
+
 export type Subscription = typeof subscriptions.$inferSelect;
 export type Restaurant = typeof restaurants.$inferSelect;
 export type NewRestaurant = typeof restaurants.$inferInsert;
@@ -571,3 +857,13 @@ export type InventoryItem = typeof inventoryItems.$inferSelect;
 export type NewInventoryItem = typeof inventoryItems.$inferInsert;
 export type StockMovement = typeof stockMovements.$inferSelect;
 export type NewStockMovement = typeof stockMovements.$inferInsert;
+export type HotelRoom = typeof hotelRooms.$inferSelect;
+export type NewHotelRoom = typeof hotelRooms.$inferInsert;
+export type HotelService = typeof hotelServices.$inferSelect;
+export type NewHotelService = typeof hotelServices.$inferInsert;
+export type HotelStay = typeof hotelStays.$inferSelect;
+export type NewHotelStay = typeof hotelStays.$inferInsert;
+export type HotelRequest = typeof hotelRequests.$inferSelect;
+export type NewHotelRequest = typeof hotelRequests.$inferInsert;
+export type HotelFolioCharge = typeof hotelFolioCharges.$inferSelect;
+export type NewHotelFolioCharge = typeof hotelFolioCharges.$inferInsert;

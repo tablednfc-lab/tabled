@@ -17,6 +17,7 @@ export default async function DashboardLayout({
         name: restaurant.name,
         slug: restaurant.slug,
         logoUrl: restaurant.logoUrl,
+        businessType: restaurant.businessType,
       }}
       currency={restaurant.currency}
     >

@@ -12,6 +12,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
 import { THEMES } from "@/lib/themes";
 import { ImageUploadField } from "@/components/image-upload-field";
+import { BUSINESS_TYPES, BUSINESS_TYPE_META, isBusinessType } from "@/lib/hotel";
 import {
   Select,
   SelectContent,
@@ -37,6 +38,7 @@ export type SettingsRestaurant = {
   currency: string;
   taxPercent: number;
   theme: string;
+  businessType: string;
   isActive: boolean;
   acceptTakeaway: boolean;
   acceptDelivery: boolean;
@@ -56,6 +58,9 @@ export function SettingsForm({ restaurant }: { restaurant: SettingsRestaurant })
     currency: restaurant.currency,
     taxPercent: String(restaurant.taxPercent),
     theme: restaurant.theme,
+    businessType: isBusinessType(restaurant.businessType)
+      ? restaurant.businessType
+      : "restaurant",
     isActive: restaurant.isActive,
     acceptTakeaway: restaurant.acceptTakeaway,
     acceptDelivery: restaurant.acceptDelivery,
@@ -108,6 +113,7 @@ export function SettingsForm({ restaurant }: { restaurant: SettingsRestaurant })
           isActive: form.isActive,
           acceptTakeaway: form.acceptTakeaway,
           acceptDelivery: form.acceptDelivery,
+          businessType: form.businessType,
           theme: form.theme,
         }),
       });
@@ -164,6 +170,41 @@ export function SettingsForm({ restaurant }: { restaurant: SettingsRestaurant })
           </div>
         </div>
       </div>
+
+      <section className="rounded-xl border bg-card p-4 sm:p-5">
+        <h2 className="font-medium">Business type</h2>
+        <p className="mt-1 text-sm text-muted-foreground">
+          Choose what you run from this account. Hotel features appear only when
+          you turn on hotel rooms.
+        </p>
+        <div className="mt-4 grid gap-3 sm:grid-cols-3">
+          {BUSINESS_TYPES.map((type) => {
+            const meta = BUSINESS_TYPE_META[type];
+            const selected = form.businessType === type;
+            return (
+              <button
+                key={type}
+                type="button"
+                onClick={() => update("businessType", type)}
+                aria-pressed={selected}
+                className={
+                  selected
+                    ? "rounded-xl border-2 border-brand bg-brand-muted/40 p-3 text-left ring-2 ring-brand/15"
+                    : "rounded-xl border bg-background p-3 text-left transition-colors hover:border-brand/40"
+                }
+              >
+                <div className="flex items-center justify-between">
+                  <p className="text-sm font-medium">{meta.label}</p>
+                  {selected && <Check className="size-4 text-brand" aria-hidden />}
+                </div>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  {meta.description}
+                </p>
+              </button>
+            );
+          })}
+        </div>
+      </section>
 
       <section className="rounded-xl border bg-card p-4 sm:p-5">
         <h2 className="font-medium">Restaurant details</h2>

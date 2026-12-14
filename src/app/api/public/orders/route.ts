@@ -67,6 +67,10 @@ export async function POST(request: Request) {
   const payload = parsed.data;
   const orderType = payload.orderType;
 
+  if (orderType === "room-service") {
+    return apiError("Room service orders must be placed from your room QR code.", 400);
+  }
+
   try {
     const restaurant = await db.query.restaurants.findFirst({
       where: and(

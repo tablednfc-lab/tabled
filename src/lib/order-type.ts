@@ -1,4 +1,9 @@
-export const ORDER_TYPES = ["dine-in", "takeaway", "delivery"] as const;
+export const ORDER_TYPES = [
+  "dine-in",
+  "takeaway",
+  "delivery",
+  "room-service",
+] as const;
 
 export type OrderType = (typeof ORDER_TYPES)[number];
 
@@ -21,10 +26,20 @@ export const ORDER_TYPE_META: Record<
     short: "DELIVERY",
     className: "bg-blue-100 text-blue-900 border-blue-200",
   },
+  "room-service": {
+    label: "Room service",
+    short: "ROOM",
+    className: "bg-violet-100 text-violet-900 border-violet-200",
+  },
 };
 
 export function isOrderType(value: string | null): value is OrderType {
-  return value === "dine-in" || value === "takeaway" || value === "delivery";
+  return (
+    value === "dine-in" ||
+    value === "takeaway" ||
+    value === "delivery" ||
+    value === "room-service"
+  );
 }
 
 export function orderTypeLabel(value: string | null): string {

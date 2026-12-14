@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   ArrowUpRight,
+  BedDouble,
   Boxes,
   ClipboardList,
   CreditCard,
@@ -12,7 +13,9 @@ import {
   Menu as MenuIcon,
   Printer,
   QrCode,
+  Receipt,
   Settings,
+  Sparkles,
   UtensilsCrossed,
 } from "lucide-react";
 import { Logo } from "@/components/logo";
@@ -36,7 +39,20 @@ const NAV = [
   { href: "/dashboard/settings", label: "Settings", icon: Settings },
 ];
 
-function NavLinks({ onNavigate }: { onNavigate?: () => void }) {
+const HOTEL_NAV = [
+  { href: "/dashboard/hotel/rooms", label: "Rooms & QR", icon: BedDouble },
+  { href: "/dashboard/hotel/services", label: "Guest services", icon: Sparkles },
+  { href: "/dashboard/hotel/requests", label: "Requests", icon: ClipboardList },
+  { href: "/dashboard/hotel/folio", label: "Room bills", icon: Receipt },
+];
+
+function NavLinks({
+  onNavigate,
+  showHotel,
+}: {
+  onNavigate?: () => void;
+  showHotel?: boolean;
+}) {
   const pathname = usePathname();
   const { orders, alerts } = useOrderAlerts();
   const pendingCount = orders.filter((order) => order.status === "pending").length;
@@ -79,6 +95,32 @@ function NavLinks({ onNavigate }: { onNavigate?: () => void }) {
           </Link>
         );
       })}
+      {showHotel && (
+        <>
+          <p className="px-3 pt-4 pb-1 text-xs font-medium uppercase tracking-widest text-muted-foreground">
+            Hotel
+          </p>
+          {HOTEL_NAV.map((item) => {
+            const active = pathname.startsWith(item.href);
+            return (
+              <Link
+                key={item.href}
+                href={item.href}
+                onClick={onNavigate}
+                className={cn(
+                  "flex items-center gap-3 rounded-lg px-3 py-2 text-sm transition-colors",
+                  active
+                    ? "bg-secondary font-medium text-foreground"
+                    : "text-muted-foreground hover:bg-secondary/60 hover:text-foreground",
+                )}
+              >
+                <item.icon className="size-4" aria-hidden />
+                <span className="flex-1">{item.label}</span>
+              </Link>
+            );
+          })}
+        </>
+      )}
     </nav>
   );
 }
@@ -88,11 +130,18 @@ export function DashboardShell({
   currency,
   children,
 }: {
-  restaurant: { name: string; slug: string; logoUrl: string | null };
+  restaurant: {
+    name: string;
+    slug: string;
+    logoUrl: string | null;
+    businessType?: string | null;
+  };
   currency: string;
   children: React.ReactNode;
 }) {
   const [mobileOpen, setMobileOpen] = useState(false);
+  const showHotel =
+    restaurant.businessType === "hotel" || restaurant.businessType === "both";
 
   return (
     <OrderAlertsProvider currency={currency}>
@@ -124,7 +173,7 @@ export function DashboardShell({
           </div>
         </div>
         <div className="flex-1 overflow-y-auto px-3 py-4">
-          <NavLinks />
+          <NavLinks showHotel={showHotel} />
         </div>
         <div className="border-t p-3">
           <Button asChild variant="outline" className="w-full justify-between">
@@ -179,7 +228,7 @@ export function DashboardShell({
             <p className="px-3 pb-2 text-xs font-medium uppercase tracking-widest text-muted-foreground">
               {restaurant.name}
             </p>
-            <NavLinks onNavigate={() => setMobileOpen(false)} />
+            <NavLinks showHotel={showHotel} onNavigate={() => setMobileOpen(false)} />
           </div>
           <div className="mt-auto border-t p-3">
             <Button asChild variant="outline" className="w-full justify-between">

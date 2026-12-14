@@ -5,6 +5,7 @@ import { restaurants } from "@/lib/db/schema";
 import { apiError, requireApiUser } from "@/lib/api";
 import { slugify } from "@/lib/slug";
 import { isThemeId } from "@/lib/themes";
+import { BUSINESS_TYPES } from "@/lib/hotel";
 
 const updateSchema = z.object({
   name: z.string().trim().min(2).max(80).optional(),
@@ -20,6 +21,7 @@ const updateSchema = z.object({
   currency: z.string().trim().length(3).optional(),
   taxPercent: z.number().int().min(0).max(30).optional(),
   theme: z.string().trim().optional(),
+  businessType: z.enum(BUSINESS_TYPES).optional(),
   isActive: z.boolean().optional(),
   acceptTakeaway: z.boolean().optional(),
   acceptDelivery: z.boolean().optional(),
