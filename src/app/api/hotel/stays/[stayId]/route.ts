@@ -1,7 +1,7 @@
 import { and, asc, eq } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { hotelFolioCharges, hotelStays } from "@/lib/db/schema";
-import { apiError, requireApiRestaurant, requireApiUser } from "@/lib/api";
+import { apiError, requireApiHotelRestaurant, requireApiUser } from "@/lib/api";
 import { summarizeFolio } from "@/lib/hotel-folio";
 
 export const dynamic = "force-dynamic";
@@ -12,7 +12,7 @@ export async function GET(
 ) {
   const { user, response } = await requireApiUser();
   if (!user) return response;
-  const { restaurant, response: restaurantError } = await requireApiRestaurant(
+  const { restaurant, response: restaurantError } = await requireApiHotelRestaurant(
     user.id,
   );
   if (!restaurant) return restaurantError;

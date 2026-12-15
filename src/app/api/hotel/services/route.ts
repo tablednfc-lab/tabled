@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { db } from "@/lib/db";
 import { hotelServices } from "@/lib/db/schema";
-import { apiError, requireApiRestaurant, requireApiUser } from "@/lib/api";
+import { apiError, requireApiHotelRestaurant, requireApiUser } from "@/lib/api";
 
 const createSchema = z.object({
   name: z.string().trim().min(1, "Name the service.").max(60),
@@ -13,7 +13,7 @@ const createSchema = z.object({
 export async function POST(request: Request) {
   const { user, response } = await requireApiUser();
   if (!user) return response;
-  const { restaurant, response: restaurantError } = await requireApiRestaurant(
+  const { restaurant, response: restaurantError } = await requireApiHotelRestaurant(
     user.id,
   );
   if (!restaurant) return restaurantError;

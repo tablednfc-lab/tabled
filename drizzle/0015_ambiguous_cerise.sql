@@ -1,0 +1,3 @@
+CREATE UNIQUE INDEX "hotel_folio_charges_order_idx" ON "hotel_folio_charges" USING btree ("order_id") WHERE "hotel_folio_charges"."order_id" is not null;--> statement-breakpoint
+CREATE UNIQUE INDEX "hotel_folio_charges_request_idx" ON "hotel_folio_charges" USING btree ("request_id") WHERE "hotel_folio_charges"."request_id" is not null;--> statement-breakpoint
+CREATE UNIQUE INDEX "hotel_stays_open_room_idx" ON "hotel_stays" USING btree ("room_id") WHERE "hotel_stays"."status" = 'open';

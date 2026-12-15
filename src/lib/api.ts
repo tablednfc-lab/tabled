@@ -4,6 +4,7 @@ import { eq } from "drizzle-orm";
 import { auth } from "./auth";
 import { db } from "./db";
 import { restaurants } from "./db/schema";
+import { businessHasHotel } from "./hotel";
 import {
   effectiveStatus,
   getSubscription,
@@ -53,6 +54,22 @@ export async function requireApiRestaurant(userId: string) {
   }
 
   return { restaurant, response: null };
+}
+
+export async function requireApiHotelRestaurant(userId: string) {
+  const result = await requireApiRestaurant(userId);
+  if (result.response) return { restaurant: null, response: result.response };
+  if (!result.restaurant) return result;
+  if (!businessHasHotel(result.restaurant.businessType)) {
+    return {
+      restaurant: null,
+      response: apiError(
+        "Hotel features are only available for hotel accounts.",
+        403,
+      ),
+    };
+  }
+  return result;
 }
 
 export function accessDeniedMessage(

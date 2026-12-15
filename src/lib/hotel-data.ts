@@ -10,11 +10,23 @@ import {
   menuItems,
   restaurants,
 } from "./db/schema";
+import { businessHasHotel } from "./hotel";
+
+/**
+ * Any Drizzle client that can run queries: either the pooled `db` or a
+ * transaction handle passed to `db.transaction(async (tx) => ...)`. Helpers
+ * that participate in a transaction MUST accept this and use the caller's
+ * client so all writes commit or roll back together.
+ */
+export type HotelDbClient =
+  | typeof db
+  | Parameters<Parameters<typeof db.transaction>[0]>[0];
 
 /**
  * Resolve a room + restaurant from a QR token. Returns null when the token is
- * unknown, revoked, the room is deactivated, or the business is inactive. No
- * internal ids are ever derived from the token — it is a pure opaque lookup.
+ * unknown, revoked, the room is deactivated, the business is inactive, or the
+ * business is not a hotel. No internal ids are ever derived from the token — it
+ * is a pure opaque lookup.
  */
 export async function getRoomByToken(token: string) {
   const row = await db
@@ -31,6 +43,7 @@ export async function getRoomByToken(token: string) {
   if (!found) return null;
   if (found.room.qrRevokedAt) return null;
   if (!found.restaurant.isActive) return null;
+  if (!businessHasHotel(found.restaurant.businessType)) return null;
   return found;
 }
 
@@ -43,26 +56,32 @@ export async function getOpenStayForRoom(roomId: string) {
 }
 
 /**
- * Ensure there is an open stay for a room. Opens one (and marks the room
- * occupied) if none exists. Safe to call on every guest action.
+ * Ensure there is an open stay for a room, using the caller's database client.
+ * MUST be called inside the same transaction as the guest action it supports
+ * (request, room order, ...) so stay creation and the action are atomic.
+ *
+ * Concurrency: a partial unique index (`hotel_stays_open_room_idx`) allows at
+ * most one open stay per room. We attempt an insert with ON CONFLICT DO NOTHING
+ * and fall back to reading the winning row, so racing callers all end up on
+ * the same stay and never create a duplicate.
  */
-export async function ensureOpenStay({
-  restaurantId,
-  roomId,
-  roomLabel,
-  guestName,
-  guestPhone,
-}: {
-  restaurantId: string;
-  roomId: string;
-  roomLabel: string;
-  guestName?: string | null;
-  guestPhone?: string | null;
-}) {
-  const existing = await getOpenStayForRoom(roomId);
-  if (existing) return existing;
-
-  const [created] = await db
+export async function ensureOpenStay(
+  client: HotelDbClient,
+  {
+    restaurantId,
+    roomId,
+    roomLabel,
+    guestName,
+    guestPhone,
+  }: {
+    restaurantId: string;
+    roomId: string;
+    roomLabel: string;
+    guestName?: string | null;
+    guestPhone?: string | null;
+  },
+) {
+  const [created] = await client
     .insert(hotelStays)
     .values({
       restaurantId,
@@ -72,16 +91,38 @@ export async function ensureOpenStay({
       guestPhone: guestPhone || null,
       status: "open",
     })
+    .onConflictDoNothing()
     .returning();
 
-  await db
-    .update(hotelRooms)
-    .set({ status: "occupied" })
-    .where(
-      and(eq(hotelRooms.id, roomId), eq(hotelRooms.restaurantId, restaurantId)),
-    );
+  if (created) {
+    await client
+      .update(hotelRooms)
+      .set({ status: "occupied" })
+      .where(
+        and(
+          eq(hotelRooms.id, roomId),
+          eq(hotelRooms.restaurantId, restaurantId),
+        ),
+      );
+    return created;
+  }
 
-  return created;
+  const [existing] = await client
+    .select()
+    .from(hotelStays)
+    .where(
+      and(
+        eq(hotelStays.restaurantId, restaurantId),
+        eq(hotelStays.roomId, roomId),
+        eq(hotelStays.status, "open"),
+      ),
+    )
+    .orderBy(asc(hotelStays.openedAt))
+    .limit(1);
+  if (!existing) {
+    throw new Error("Could not open a stay for this room.");
+  }
+  return existing;
 }
 
 /** Active services offered to guests, in display order. */

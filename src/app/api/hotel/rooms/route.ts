@@ -2,7 +2,7 @@ import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/lib/db";
 import { hotelRooms } from "@/lib/db/schema";
-import { apiError, requireApiRestaurant, requireApiUser } from "@/lib/api";
+import { apiError, requireApiHotelRestaurant, requireApiUser } from "@/lib/api";
 import { generateRoomToken, ROOM_STATUSES } from "@/lib/hotel";
 
 const createSchema = z.object({
@@ -15,7 +15,7 @@ const createSchema = z.object({
 export async function POST(request: Request) {
   const { user, response } = await requireApiUser();
   if (!user) return response;
-  const { restaurant, response: restaurantError } = await requireApiRestaurant(
+  const { restaurant, response: restaurantError } = await requireApiHotelRestaurant(
     user.id,
   );
   if (!restaurant) return restaurantError;
@@ -45,12 +45,12 @@ export async function POST(request: Request) {
       .returning();
     return Response.json({ room: created }, { status: 201 });
   } catch (error) {
-    if (
-      error &&
-      typeof error === "object" &&
-      "code" in error &&
-      (error as { code?: string }).code === "23505"
-    ) {
+    const code =
+      error && typeof error === "object"
+        ? ((error as { code?: string; cause?: { code?: string } }).code ??
+          (error as { cause?: { code?: string } }).cause?.code)
+        : undefined;
+    if (code === "23505") {
       return apiError("A room with that number already exists.");
     }
     console.error("Failed to create room", error);

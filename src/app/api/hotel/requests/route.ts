@@ -1,7 +1,7 @@
 import { and, desc, eq, inArray } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { hotelRequests } from "@/lib/db/schema";
-import { apiError, requireApiRestaurant, requireApiUser } from "@/lib/api";
+import { apiError, requireApiHotelRestaurant, requireApiUser } from "@/lib/api";
 import { isRequestStatus } from "@/lib/hotel";
 
 export const dynamic = "force-dynamic";
@@ -11,7 +11,7 @@ const OPEN_STATUSES = ["pending", "accepted", "in_progress"];
 export async function GET(request: Request) {
   const { user, response } = await requireApiUser();
   if (!user) return response;
-  const { restaurant, response: restaurantError } = await requireApiRestaurant(
+  const { restaurant, response: restaurantError } = await requireApiHotelRestaurant(
     user.id,
   );
   if (!restaurant) return restaurantError;

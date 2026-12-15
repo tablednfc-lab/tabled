@@ -2,7 +2,7 @@ import { and, eq } from "drizzle-orm";
 import QRCode from "qrcode";
 import { db } from "@/lib/db";
 import { hotelRooms } from "@/lib/db/schema";
-import { apiError, requireApiRestaurant, requireApiUser } from "@/lib/api";
+import { apiError, requireApiHotelRestaurant, requireApiUser } from "@/lib/api";
 import { generateRoomToken } from "@/lib/hotel";
 
 function resolveBaseUrl(request: Request) {
@@ -26,7 +26,7 @@ export async function POST(
 ) {
   const { user, response } = await requireApiUser();
   if (!user) return response;
-  const { restaurant, response: restaurantError } = await requireApiRestaurant(
+  const { restaurant, response: restaurantError } = await requireApiHotelRestaurant(
     user.id,
   );
   if (!restaurant) return restaurantError;
@@ -37,7 +37,6 @@ export async function POST(
       .update(hotelRooms)
       .set({
         qrToken: generateRoomToken(),
-        qrRevokedAt: new Date(),
       })
       .where(
         and(eq(hotelRooms.id, id), eq(hotelRooms.restaurantId, restaurant.id)),

@@ -106,6 +106,13 @@
       "when": 1797241720044,
       "tag": "0014_large_hiroim",
       "breakpoints": true
+    },
+    {
+      "idx": 15,
+      "version": "7",
+      "when": 1797310823829,
+      "tag": "0015_ambiguous_cerise",
+      "breakpoints": true
     }
   ]
 }

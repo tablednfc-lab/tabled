@@ -518,6 +518,11 @@ export const hotelStays = pgTable(
     index("hotel_stays_restaurantId_idx").on(table.restaurantId),
     index("hotel_stays_roomId_idx").on(table.roomId),
     index("hotel_stays_status_idx").on(table.status),
+    // At most one open stay per room. This is the last line of defence against
+    // concurrent guest actions opening duplicate stays.
+    uniqueIndex("hotel_stays_open_room_idx")
+      .on(table.roomId)
+      .where(sql`${table.status} = 'open'`),
     check("hotel_stays_status_check", sql`${table.status} in ('open','closed')`),
   ],
 );
@@ -608,6 +613,15 @@ export const hotelFolioCharges = pgTable(
     index("hotel_folio_charges_restaurantId_idx").on(table.restaurantId),
     index("hotel_folio_charges_stayId_idx").on(table.stayId),
     index("hotel_folio_charges_isPaid_idx").on(table.isPaid),
+    // One food charge per order and one service charge per request. These
+    // partial unique indexes make duplicate charges impossible even if two
+    // requests race.
+    uniqueIndex("hotel_folio_charges_order_idx")
+      .on(table.orderId)
+      .where(sql`${table.orderId} is not null`),
+    uniqueIndex("hotel_folio_charges_request_idx")
+      .on(table.requestId)
+      .where(sql`${table.requestId} is not null`),
     check(
       "hotel_folio_charges_kind_check",
       sql`${table.kind} in ('food','service')`,

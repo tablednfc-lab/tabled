@@ -6,7 +6,7 @@ import {
   hotelRequests,
   hotelRooms,
 } from "@/lib/db/schema";
-import { apiError, requireApiRestaurant, requireApiUser } from "@/lib/api";
+import { apiError, requireApiHotelRestaurant, requireApiUser } from "@/lib/api";
 import {
   canTransitionRequest,
   isRequestStatus,
@@ -24,7 +24,7 @@ export async function PATCH(
 ) {
   const { user, response } = await requireApiUser();
   if (!user) return response;
-  const { restaurant, response: restaurantError } = await requireApiRestaurant(
+  const { restaurant, response: restaurantError } = await requireApiHotelRestaurant(
     user.id,
   );
   if (!restaurant) return restaurantError;
@@ -70,13 +70,9 @@ export async function PATCH(
       // A paid service becomes payable only when it is actually completed.
       // Free services never post a charge. Idempotent per request id.
       if (nextStatus === "completed" && existing.isPaid && existing.stayId) {
-        const already = await tx
-          .select({ id: hotelFolioCharges.id })
-          .from(hotelFolioCharges)
-          .where(eq(hotelFolioCharges.requestId, existing.id))
-          .limit(1);
-        if (already.length === 0) {
-          await tx.insert(hotelFolioCharges).values({
+        await tx
+          .insert(hotelFolioCharges)
+          .values({
             restaurantId: restaurant.id,
             stayId: existing.stayId,
             roomId: existing.roomId,
@@ -86,8 +82,8 @@ export async function PATCH(
             description: existing.serviceName,
             quantity: existing.quantity,
             amount: folioLineAmount(existing.amount, existing.quantity),
-          });
-        }
+          })
+          .onConflictDoNothing();
       }
 
       // Completing a request means the room is clean/ready again only if it

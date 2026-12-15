@@ -73,28 +73,31 @@ export async function POST(
       return apiError("Choose a service or describe what you need.");
     }
 
-    const stay = await ensureOpenStay({
-      restaurantId: restaurant.id,
-      roomId: room.id,
-      roomLabel: room.label,
-    });
-
-    const [created] = await db
-      .insert(hotelRequests)
-      .values({
+    const created = await db.transaction(async (tx) => {
+      const stay = await ensureOpenStay(tx, {
         restaurantId: restaurant.id,
         roomId: room.id,
         roomLabel: room.label,
-        stayId: stay.id,
-        serviceId,
-        serviceName,
-        isPaid,
-        amount,
-        quantity: payload.quantity,
-        note: payload.note || null,
-        status: "pending",
-      })
-      .returning();
+      });
+
+      const [row] = await tx
+        .insert(hotelRequests)
+        .values({
+          restaurantId: restaurant.id,
+          roomId: room.id,
+          roomLabel: room.label,
+          stayId: stay.id,
+          serviceId,
+          serviceName,
+          isPaid,
+          amount,
+          quantity: payload.quantity,
+          note: payload.note || null,
+          status: "pending",
+        })
+        .returning();
+      return row;
+    });
 
     void sendOrderPush(restaurant.id, {
       title: "New room request",
