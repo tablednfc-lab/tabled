@@ -224,6 +224,11 @@ export function OrdersBoard({
     const next = NEXT_STATUS[order.status];
     if (!next) return;
     if (next === "completed") {
+      // Room-service bills are settled on the room folio, not at the table.
+      if (order.orderType === "room-service") {
+        void setStatus(order, "completed");
+        return;
+      }
       setPaymentMethod("cash");
       setPaymentTarget(order);
       return;

@@ -34,16 +34,27 @@ export async function PATCH(
 
   const { status, paymentMethod } = parsed.data;
 
-  if (status === "completed" && !paymentMethod) {
-    return apiError("Choose how the guest paid before completing the bill.");
-  }
-
   try {
+    const [existing] = await db
+      .select({ orderType: orders.orderType })
+      .from(orders)
+      .where(and(eq(orders.id, id), eq(orders.restaurantId, restaurant.id)))
+      .limit(1);
+    if (!existing) return apiError("Order not found.", 404);
+
+    // Room-service orders are billed on the room folio, so completing one only
+    // means the food was delivered — payment is collected there, not here.
+    const isRoomService = existing.orderType === "room-service";
+
+    if (status === "completed" && !isRoomService && !paymentMethod) {
+      return apiError("Choose how the guest paid before completing the bill.");
+    }
+
     const [updated] = await db
       .update(orders)
       .set({
         status,
-        ...(status === "completed"
+        ...(status === "completed" && !isRoomService
           ? { paymentMethod: paymentMethod ?? null, paidAt: new Date() }
           : {}),
       })

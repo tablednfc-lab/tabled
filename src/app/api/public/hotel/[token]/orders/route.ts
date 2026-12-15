@@ -117,6 +117,12 @@ export async function POST(
     const printingEnabled = Boolean(printer?.enabled);
     const paperWidth: PaperWidth = printer?.paperWidth === "58" ? "58" : "80";
 
+    const stay = await ensureOpenStay({
+      restaurantId: restaurant.id,
+      roomId: room.id,
+      roomLabel: room.label,
+    });
+
     const result = await db.transaction(async (tx) => {
       if (idempotencyKey) {
         const claimed = await tx
@@ -134,12 +140,6 @@ export async function POST(
           return { orderId: existing?.orderId ?? null, duplicate: true as const };
         }
       }
-
-      const stay = await ensureOpenStay({
-        restaurantId: restaurant.id,
-        roomId: room.id,
-        roomLabel: room.label,
-      });
 
       const [created] = await tx
         .insert(orders)
