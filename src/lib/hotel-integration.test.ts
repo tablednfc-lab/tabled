@@ -4,7 +4,6 @@ import {
   beforeEach,
   describe,
   expect,
-  mock,
   test,
 } from "bun:test";
 import { createServer } from "node:net";
@@ -260,13 +259,16 @@ beforeAll(async () => {
   await pg.createDatabase("tabled_test");
 
   process.env.DATABASE_URL = `postgres://tabled_test:tabled_test@127.0.0.1:${port}/tabled_test`;
-  process.env.NODE_ENV = "test";
+  (process.env as Record<string, string>).NODE_ENV = "test";
 
-  mock.module("server-only", () => ({}));
-  mock.module("next/headers", () => ({
+  const bunTest = (await import("bun:test")) as unknown as {
+    mock: { module: (specifier: string, factory: () => unknown) => void };
+  };
+  bunTest.mock.module("server-only", () => ({}));
+  bunTest.mock.module("next/headers", () => ({
     headers: async () => new Headers(),
   }));
-  mock.module("@/lib/auth", () => ({
+  bunTest.mock.module("@/lib/auth", () => ({
     auth: {
       api: {
         getSession: async () =>
@@ -307,7 +309,7 @@ beforeAll(async () => {
   restaurantOrdersRoute = await import("@/app/api/public/orders/route");
   ownerOrderRoute = await import("@/app/api/orders/[id]/route");
   hotelData = await import("@/lib/hotel-data");
-}, 120_000);
+});
 
 afterAll(async () => {
   try {
@@ -458,7 +460,7 @@ describe("room management", () => {
     expect(res.status).toBe(200);
     const data = await json(res);
     expect(data.room.qrToken).not.toBe(oldToken);
-    expect(data.url).toContain(`/h/${data.room.qrToken}`);
+    expect(data.url.includes(`/h/${data.room.qrToken}`)).toBe(true);
     expect(data.qrDataUrl.startsWith("data:image/png")).toBe(true);
 
     const oldLookup = await publicContextRoute.GET(
@@ -1662,7 +1664,7 @@ describe("concurrency and transaction integrity", () => {
     );
     const bodies = await Promise.all(responses.map((r) => json(r)));
     for (const res of responses) {
-      expect([200, 409]).toContain(res.status);
+      expect(res.status === 200 || res.status === 409).toBe(true);
     }
     const orderIds = new Set(
       bodies.map((b) => b.orderId).filter((id) => typeof id === "string"),
@@ -1719,16 +1721,20 @@ describe("concurrency and transaction integrity", () => {
     const biz = await createBusiness();
     const room = await addRoom(biz.restaurantId, "405");
 
-    await expect(
-      db.transaction(async (tx) => {
+    let failed = false;
+    try {
+      await db.transaction(async (tx) => {
         await hotelData.ensureOpenStay(tx, {
           restaurantId: biz.restaurantId,
           roomId: room.id,
           roomLabel: room.label,
         });
         throw new Error("simulated failure");
-      }),
-    ).rejects.toThrow("simulated failure");
+      });
+    } catch (error) {
+      failed = error instanceof Error && error.message === "simulated failure";
+    }
+    expect(failed).toBe(true);
 
     expect(await db.select().from(schema.hotelStays)).toHaveLength(0);
     const [storedRoom] = await db
@@ -1789,20 +1795,22 @@ describe("concurrency and transaction integrity", () => {
       description: "Food",
       amount: 100,
     });
-    await expect(
-      (async () => {
-        await db.insert(schema.hotelFolioCharges).values({
-          restaurantId: biz.restaurantId,
-          stayId: stay.id,
-          roomId: room.id,
-          roomLabel: room.label,
-          orderId: order.id,
-          kind: "food",
-          description: "Food duplicate",
-          amount: 100,
-        });
-      })(),
-    ).rejects.toThrow();
+    let duplicateFailed = false;
+    try {
+      await db.insert(schema.hotelFolioCharges).values({
+        restaurantId: biz.restaurantId,
+        stayId: stay.id,
+        roomId: room.id,
+        roomLabel: room.label,
+        orderId: order.id,
+        kind: "food",
+        description: "Food duplicate",
+        amount: 100,
+      });
+    } catch {
+      duplicateFailed = true;
+    }
+    expect(duplicateFailed).toBe(true);
   });
 
   test("database prevents two open stays for the same room", async () => {
@@ -1814,15 +1822,17 @@ describe("concurrency and transaction integrity", () => {
       roomLabel: room.label,
       status: "open",
     });
-    await expect(
-      (async () => {
-        await db.insert(schema.hotelStays).values({
-          restaurantId: biz.restaurantId,
-          roomId: room.id,
-          roomLabel: room.label,
-          status: "open",
-        });
-      })(),
-    ).rejects.toThrow();
+    let openStayFailed = false;
+    try {
+      await db.insert(schema.hotelStays).values({
+        restaurantId: biz.restaurantId,
+        roomId: room.id,
+        roomLabel: room.label,
+        status: "open",
+      });
+    } catch {
+      openStayFailed = true;
+    }
+    expect(openStayFailed).toBe(true);
   });
 });
