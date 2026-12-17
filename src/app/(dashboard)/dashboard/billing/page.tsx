@@ -8,6 +8,7 @@ import {
   type SubscriptionStatusView,
 } from "@/lib/subscriptions";
 import { formatMoney } from "@/lib/money";
+import { MONTHLY_PRICE } from "@/lib/plan";
 import { Button } from "@/components/ui/button";
 
 export const metadata: Metadata = { title: "Billing" };
@@ -78,7 +79,7 @@ export default async function BillingPage({
 
   const status = effectiveStatus(subscription);
   const meta = STATUS_COPY[status];
-  const price = subscription?.price ?? 89900;
+  const price = subscription?.price ?? MONTHLY_PRICE;
   const currency = subscription?.currency ?? restaurant.currency;
   const expires = subscriptionExpiry(subscription);
   const blocked = params.access === "inactive" || status === "expired";

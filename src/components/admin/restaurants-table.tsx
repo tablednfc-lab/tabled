@@ -7,6 +7,7 @@ import { user } from "@/lib/db/auth-schema";
 import { formatMoney } from "@/lib/money";
 import { getTheme } from "@/lib/themes";
 import { effectiveStatus, syncExpiredSubscriptions } from "@/lib/subscriptions";
+import { MONTHLY_PRICE } from "@/lib/plan";
 
 
 export type AdminRestaurantRow = {
@@ -88,7 +89,7 @@ export async function loadAdminRestaurants(): Promise<AdminRestaurantRow[]> {
     revenue: Number(row.revenue ?? 0),
     subscriptionStatus: row.subscriptionStatus ?? "none",
     plan: row.plan ?? "tabled-monthly",
-    price: row.price ?? 89900,
+    price: row.price ?? MONTHLY_PRICE,
     currency: row.currency ?? "INR",
   }));
 }
@@ -239,6 +240,6 @@ export async function AdminStats() {
     expired: counts.expired,
     suspended: counts.suspended,
     cancelled: counts.cancelled,
-    mrr: counts.active * 899,
+    mrr: counts.active * (MONTHLY_PRICE / 100),
   };
 }

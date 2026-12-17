@@ -2,10 +2,11 @@ import "server-only";
 import { and, eq, inArray, lt, sql } from "drizzle-orm";
 import { db } from "./db";
 import { subscriptions } from "./db/schema";
+import { MONTHLY_PRICE } from "./plan";
 
 export const PLAN_MONTHS = [1, 3, 6, 12] as const;
 export type PlanMonths = (typeof PLAN_MONTHS)[number];
-export const MONTHLY_PRICE = 89900;
+export { MONTHLY_PRICE };
 export const TRIAL_DAYS = 14;
 
 export type SubscriptionStatusView =

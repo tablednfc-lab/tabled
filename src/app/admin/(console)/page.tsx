@@ -6,6 +6,7 @@ import {
   loadAdminRestaurants,
 } from "@/components/admin/restaurants-table";
 import { formatMoney } from "@/lib/money";
+import { MONTHLY_PRICE_LABEL } from "@/lib/plan";
 
 export const dynamic = "force-dynamic";
 
@@ -22,7 +23,7 @@ export default async function AdminOverviewPage() {
     {
       label: "Monthly revenue",
       value: formatMoney(stats.mrr, "INR"),
-      hint: `${stats.active} × ₹899`,
+      hint: `${stats.active} × ${MONTHLY_PRICE_LABEL}`,
       icon: IndianRupee,
     },
     {

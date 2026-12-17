@@ -15,6 +15,7 @@ import { SiteHeader } from "@/components/site-header";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { getAppVersionPolicy } from "@/lib/app-version";
+import { MONTHLY_PRICE_LABEL } from "@/lib/plan";
 
 const steps = [
   {
@@ -59,7 +60,7 @@ const features = [
 
 const plan = {
   name: "Tabled",
-  price: "₹899",
+  price: MONTHLY_PRICE_LABEL,
   period: "per month",
   description: "One plan, one price. Everything a restaurant needs to take orders at the table.",
   features: [
@@ -71,7 +72,7 @@ const plan = {
     "Daily sales overview",
     "Support when you need it",
   ],
-  cta: "Start for ₹899",
+  cta: `Start for ${MONTHLY_PRICE_LABEL}`,
   href: "/auth/sign-up",
 };
 
@@ -140,7 +141,7 @@ export default function Home() {
                 </Button>
               </div>
               <p className="mt-4 text-sm text-muted-foreground">
-                ₹899 a month. Cancel anytime.
+                {MONTHLY_PRICE_LABEL} a month. Cancel anytime.
               </p>
             </div>
 
@@ -263,7 +264,7 @@ export default function Home() {
               One simple price, per restaurant.
             </h2>
             <p className="mt-3 text-sm text-muted-foreground">
-              ₹899 a month. No free tier, no tiers to compare, no surprises.
+              {MONTHLY_PRICE_LABEL} a month. No free tier, no tiers to compare, no surprises.
             </p>
           </div>
           <div className="mx-auto mt-12 max-w-md">

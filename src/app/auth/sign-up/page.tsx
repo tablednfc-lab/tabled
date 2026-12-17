@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { AuthForm } from "@/components/auth-form";
 import { AuthShell } from "@/components/auth-shell";
 import { getSession } from "@/lib/session";
+import { MONTHLY_PRICE_LABEL } from "@/lib/plan";
 
 export const metadata: Metadata = { title: "Create your account" };
 
@@ -27,7 +28,7 @@ export default async function SignUpPage({
     <AuthShell
       title="Get started"
       subtitle="Set up your restaurant, add your menu, and share your first table link."
-      footer="₹899 a month. Cancel anytime."
+      footer={`${MONTHLY_PRICE_LABEL} a month. Cancel anytime.`}
     >
       <AuthForm mode="sign-up" redirectTo={redirectTo} />
     </AuthShell>

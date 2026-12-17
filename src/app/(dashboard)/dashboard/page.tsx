@@ -15,6 +15,7 @@ import { menuItems, orders, restaurantTables, subscriptions } from "@/lib/db/sch
 import { getOwnerRestaurant, requireUser } from "@/lib/session";
 import { effectiveStatus } from "@/lib/subscriptions";
 import { formatMoney } from "@/lib/money";
+import { MONTHLY_PRICE_LABEL } from "@/lib/plan";
 import { getInventorySummary } from "@/lib/inventory";
 import { isOrderStatus, type OrderStatus } from "@/lib/order-status";
 import { OrderStatusBadge } from "@/components/order-status-badge";
@@ -138,7 +139,7 @@ export default async function DashboardPage() {
         if (status === "active") return null;
         const copy: Record<string, { message: string; action: string }> = {
           trialing: {
-            message: "You are on a free trial of the ₹899/month plan.",
+            message: `You are on a free trial of the ${MONTHLY_PRICE_LABEL}/month plan.`,
             action: "View plan",
           },
           expired: {
