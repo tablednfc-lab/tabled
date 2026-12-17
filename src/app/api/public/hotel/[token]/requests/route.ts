@@ -6,6 +6,7 @@ import { apiError } from "@/lib/api";
 import { ensureOpenStay, getRoomByToken } from "@/lib/hotel-data";
 import { getSubscription, hasAccess, syncExpiredSubscriptions } from "@/lib/subscriptions";
 import { sendOrderPush } from "@/lib/push";
+import { ROOM_ORDERING_DISABLED_MESSAGE } from "@/lib/hotel";
 
 export const dynamic = "force-dynamic";
 
@@ -37,6 +38,9 @@ export async function POST(
     const found = await getRoomByToken(token);
     if (!found) return apiError("This QR code is no longer active.", 404);
     const { room, restaurant } = found;
+    if (!room.qrEnabled) {
+      return apiError(ROOM_ORDERING_DISABLED_MESSAGE, 403);
+    }
 
     await syncExpiredSubscriptions();
     const subscription = await getSubscription(restaurant.id);

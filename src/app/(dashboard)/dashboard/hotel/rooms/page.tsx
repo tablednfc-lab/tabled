@@ -48,6 +48,7 @@ export default async function HotelRoomsPage() {
         roomType: room.roomType,
         status: room.status,
         isActive: room.isActive,
+        qrEnabled: room.qrEnabled,
         qrToken: room.qrToken,
         link,
         qrDataUrl,

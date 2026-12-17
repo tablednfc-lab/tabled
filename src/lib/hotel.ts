@@ -188,3 +188,7 @@ export function generateRoomToken(length = 32): string {
 export function isRoomToken(value: string | null): boolean {
   return typeof value === "string" && /^[0-9A-Za-z]{20,64}$/.test(value);
 }
+
+/** Shown to guests when a room's QR ordering switch is off. */
+export const ROOM_ORDERING_DISABLED_MESSAGE =
+  "Room ordering is currently unavailable. Please contact hotel staff.";

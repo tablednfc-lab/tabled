@@ -65,6 +65,7 @@ export async function GET(
           })),
       })),
       hasOpenStay: Boolean(stay),
+      orderingEnabled: Boolean(room.qrEnabled),
     });
   } catch (error) {
     console.error("Failed to load hotel context", error);

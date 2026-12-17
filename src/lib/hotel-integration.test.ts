@@ -11,7 +11,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import EmbeddedPostgres from "embedded-postgres";
-import { generateRoomToken } from "./hotel";
+import { generateRoomToken, ROOM_ORDERING_DISABLED_MESSAGE } from "./hotel";
 
 const MIGRATIONS_FOLDER = join(process.cwd(), "drizzle");
 
@@ -474,6 +474,177 @@ describe("room management", () => {
       params({ token: data.room.qrToken }),
     );
     expect(newLookup.status).toBe(200);
+  });
+});
+
+describe("room QR ordering switch", () => {
+  test("disabling pauses new orders and requests without changing the token", async () => {
+    const biz = await createBusiness();
+    const room = await addRoom(biz.restaurantId, "301");
+    const item = await addMenuItem(biz.restaurantId, {
+      name: "Veg Thali",
+      price: 15000,
+    });
+    const service = await addService(biz.restaurantId, {
+      name: "Extra water",
+    });
+
+    // Existing guest activity before the room is switched off.
+    const beforeOrder = await publicOrdersRoute.POST(
+      req(`/api/public/hotel/${room.qrToken}/orders`, "POST", {
+        items: [{ menuItemId: item.id, quantity: 1 }],
+      }),
+      params({ token: room.qrToken }),
+    );
+    expect(beforeOrder.status).toBe(200);
+    const beforeRequest = await publicRequestsRoute.POST(
+      req(`/api/public/hotel/${room.qrToken}/requests`, "POST", {
+        serviceId: service.id,
+      }),
+      params({ token: room.qrToken }),
+    );
+    expect(beforeRequest.status).toBe(201);
+
+    login(biz.userId);
+    const off = await qrRoute.PATCH(
+      req(`/api/hotel/rooms/${room.id}/qr`, "PATCH", { enabled: false }),
+      params({ id: room.id }),
+    );
+    expect(off.status).toBe(200);
+    expect((await json(off)).room.qrEnabled).toBe(false);
+
+    const [stored] = await db
+      .select()
+      .from(schema.hotelRooms)
+      .where(eqOp(schema.hotelRooms.id, room.id));
+    expect(stored.qrEnabled).toBe(false);
+    expect(stored.qrToken).toBe(room.qrToken);
+
+    // The same token still resolves, but reports ordering as unavailable.
+    const context = await publicContextRoute.GET(
+      req(`/api/public/hotel/${room.qrToken}`, "GET"),
+      params({ token: room.qrToken }),
+    );
+    expect(context.status).toBe(200);
+    expect((await json(context)).orderingEnabled).toBe(false);
+
+    // History stays visible; nothing is cancelled.
+    const status = await publicStatusRoute.GET(
+      req(`/api/public/hotel/${room.qrToken}/status`, "GET"),
+      params({ token: room.qrToken }),
+    );
+    expect(status.status).toBe(200);
+    const history = await json(status);
+    expect(history.orders.length).toBe(1);
+    expect(history.requests.length).toBe(1);
+
+    const blockedOrder = await publicOrdersRoute.POST(
+      req(`/api/public/hotel/${room.qrToken}/orders`, "POST", {
+        items: [{ menuItemId: item.id, quantity: 1 }],
+      }),
+      params({ token: room.qrToken }),
+    );
+    expect(blockedOrder.status).toBe(403);
+    expect((await json(blockedOrder)).error).toBe(
+      ROOM_ORDERING_DISABLED_MESSAGE,
+    );
+
+    const blockedRequest = await publicRequestsRoute.POST(
+      req(`/api/public/hotel/${room.qrToken}/requests`, "POST", {
+        serviceId: service.id,
+      }),
+      params({ token: room.qrToken }),
+    );
+    expect(blockedRequest.status).toBe(403);
+    expect((await json(blockedRequest)).error).toBe(
+      ROOM_ORDERING_DISABLED_MESSAGE,
+    );
+
+    expect((await db.select().from(schema.orders)).length).toBe(1);
+    expect((await db.select().from(schema.hotelRequests)).length).toBe(1);
+    expect((await db.select().from(schema.hotelStays)).length).toBe(1);
+    expect((await db.select().from(schema.hotelFolioCharges)).length).toBe(1);
+  });
+
+  test("enabling restores ordering through the same printed QR", async () => {
+    const biz = await createBusiness();
+    login(biz.userId);
+    const room = await addRoom(biz.restaurantId, "302");
+    const item = await addMenuItem(biz.restaurantId, {
+      name: "Club Sandwich",
+      price: 12000,
+    });
+    const service = await addService(biz.restaurantId, { name: "Towels" });
+
+    const off = await qrRoute.PATCH(
+      req(`/api/hotel/rooms/${room.id}/qr`, "PATCH", { enabled: false }),
+      params({ id: room.id }),
+    );
+    expect(off.status).toBe(200);
+
+    const on = await qrRoute.PATCH(
+      req(`/api/hotel/rooms/${room.id}/qr`, "PATCH", { enabled: true }),
+      params({ id: room.id }),
+    );
+    expect(on.status).toBe(200);
+    const afterOn = await json(on);
+    expect(afterOn.room.qrEnabled).toBe(true);
+    expect(afterOn.room.qrToken === undefined).toBe(true);
+
+    const [stored] = await db
+      .select()
+      .from(schema.hotelRooms)
+      .where(eqOp(schema.hotelRooms.id, room.id));
+    expect(stored.qrEnabled).toBe(true);
+    expect(stored.qrToken).toBe(room.qrToken);
+
+    const order = await publicOrdersRoute.POST(
+      req(`/api/public/hotel/${room.qrToken}/orders`, "POST", {
+        items: [{ menuItemId: item.id, quantity: 1 }],
+      }),
+      params({ token: room.qrToken }),
+    );
+    expect(order.status).toBe(200);
+
+    const request = await publicRequestsRoute.POST(
+      req(`/api/public/hotel/${room.qrToken}/requests`, "POST", {
+        serviceId: service.id,
+      }),
+      params({ token: room.qrToken }),
+    );
+    expect(request.status).toBe(201);
+  });
+
+  test("only the owning hotel can toggle a room QR", async () => {
+    const biz = await createBusiness();
+    const other = await createBusiness();
+    const room = await addRoom(other.restaurantId, "401");
+
+    const anonymous = await qrRoute.PATCH(
+      req(`/api/hotel/rooms/${room.id}/qr`, "PATCH", { enabled: false }),
+      params({ id: room.id }),
+    );
+    expect(anonymous.status).toBe(401);
+
+    login(biz.userId);
+    const cross = await qrRoute.PATCH(
+      req(`/api/hotel/rooms/${room.id}/qr`, "PATCH", { enabled: false }),
+      params({ id: room.id }),
+    );
+    expect(cross.status).toBe(404);
+
+    login(other.userId);
+    const invalid = await qrRoute.PATCH(
+      req(`/api/hotel/rooms/${room.id}/qr`, "PATCH", { enabled: "no" }),
+      params({ id: room.id }),
+    );
+    expect(invalid.status).toBe(400);
+
+    const [stored] = await db
+      .select()
+      .from(schema.hotelRooms)
+      .where(eqOp(schema.hotelRooms.id, room.id));
+    expect(stored.qrEnabled).toBe(true);
   });
 });
 

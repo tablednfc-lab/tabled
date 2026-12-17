@@ -19,6 +19,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
+import { Switch } from "@/components/ui/switch";
 import {
   Dialog,
   DialogContent,
@@ -53,6 +54,7 @@ export type HotelRoomRow = {
   roomType: string | null;
   status: string;
   isActive: boolean;
+  qrEnabled: boolean;
   qrToken: string;
   link: string;
   qrDataUrl: string;
@@ -71,6 +73,7 @@ export function HotelRoomsManager({ rooms }: { rooms: HotelRoomRow[] }) {
   );
   const [working, setWorking] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [togglingQrId, setTogglingQrId] = useState<string | null>(null);
 
   async function addRoom(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -138,6 +141,32 @@ export function HotelRoomsManager({ rooms }: { rooms: HotelRoomRow[] }) {
       toast.error("We could not reach the server. Try again.");
     } finally {
       setBusyId(null);
+    }
+  }
+
+  async function toggleQr(room: HotelRoomRow, enabled: boolean) {
+    setTogglingQrId(room.id);
+    try {
+      const response = await fetch(`/api/hotel/rooms/${room.id}/qr`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ enabled }),
+      });
+      const data = (await response.json()) as { error?: string };
+      if (!response.ok) {
+        toast.error(data.error ?? "We could not update the QR code.");
+        return;
+      }
+      toast.success(
+        enabled
+          ? "Room QR is active. Guests can order again with the same code."
+          : "Room QR disabled. New room orders and requests are blocked.",
+      );
+      router.refresh();
+    } catch {
+      toast.error("We could not reach the server. Try again.");
+    } finally {
+      setTogglingQrId(null);
     }
   }
 
@@ -279,6 +308,45 @@ export function HotelRoomsManager({ rooms }: { rooms: HotelRoomRow[] }) {
                     <p className="mt-2 break-all text-xs text-muted-foreground">
                       {room.link.replace(/^https?:\/\//, "")}
                     </p>
+                  </div>
+                </div>
+
+                <div className="mt-3 rounded-lg border p-2.5">
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2">
+                        <p className="text-sm font-medium">QR ordering</p>
+                        <Badge
+                          variant="outline"
+                          className={
+                            room.qrEnabled
+                              ? "border-emerald-200 bg-emerald-100 text-emerald-900"
+                              : "border-rose-200 bg-rose-100 text-rose-900"
+                          }
+                        >
+                          {room.qrEnabled ? "Active" : "Disabled"}
+                        </Badge>
+                      </div>
+                      <p className="mt-0.5 text-xs text-muted-foreground">
+                        {room.qrEnabled
+                          ? "Guests can order food and request services."
+                          : "New orders and requests are blocked."}
+                      </p>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-2">
+                      {togglingQrId === room.id && (
+                        <Loader2
+                          className="size-4 animate-spin text-muted-foreground"
+                          aria-hidden
+                        />
+                      )}
+                      <Switch
+                        checked={room.qrEnabled}
+                        disabled={togglingQrId === room.id}
+                        onCheckedChange={(checked) => toggleQr(room, checked)}
+                        aria-label={`Toggle room QR ordering for ${room.label}`}
+                      />
+                    </div>
                   </div>
                 </div>
 

@@ -47,6 +47,27 @@ export default async function HotelRoomPage({
   await syncExpiredSubscriptions();
   const subscription = await getSubscription(restaurant.id);
 
+  if (!room.qrEnabled) {
+    return (
+      <main className="flex min-h-svh items-center justify-center bg-background px-4">
+        <div className="w-full max-w-sm rounded-2xl border bg-card p-8 text-center">
+          <span className="mx-auto flex size-12 items-center justify-center rounded-full bg-brand-muted text-brand">
+            <QrCode className="size-6" aria-hidden />
+          </span>
+          <h1 className="mt-4 font-display text-xl tracking-tight">
+            Room ordering unavailable
+          </h1>
+          <p className="mt-2 text-sm text-muted-foreground">
+            Room ordering is currently unavailable. Please contact hotel staff.
+          </p>
+          <Button asChild variant="outline" className="mt-6">
+            <Link href="/">Go home</Link>
+          </Button>
+        </div>
+      </main>
+    );
+  }
+
   if (!hasAccess(subscription)) {
     return (
       <main className="flex min-h-svh items-center justify-center bg-background px-4">

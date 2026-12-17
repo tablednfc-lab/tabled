@@ -1,0 +1,1 @@
+ALTER TABLE "hotel_rooms" ADD COLUMN "qr_enabled" boolean DEFAULT true NOT NULL;

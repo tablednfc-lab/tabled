@@ -429,6 +429,7 @@ export const stockMovements = pgTable(
  * Hotel rooms. Each room gets a cryptographically random, unguessable QR token
  * used by guest pages (`/h/[token]`). The token is revoked by setting
  * `qrRevokedAt` (e.g. when regenerating), and deactivated by `isActive`.
+ * `qrEnabled` pauses new guest orders/requests without touching the token.
  * Rooms are never hard-deleted from the dashboard — use `isActive`.
  */
 export const hotelRooms = pgTable(
@@ -444,6 +445,10 @@ export const hotelRooms = pgTable(
     status: text("status").notNull().default("available"),
     qrToken: text("qr_token").notNull(),
     qrRevokedAt: timestamp("qr_revoked_at"),
+    // Per-room QR ordering switch. Turning it off keeps the token intact and
+    // only blocks new guest orders/requests, so the printed QR works again
+    // when it is turned back on.
+    qrEnabled: boolean("qr_enabled").notNull().default(true),
     isActive: boolean("is_active").notNull().default(true),
     createdAt: timestamp("created_at").defaultNow().notNull(),
     updatedAt: timestamp("updated_at")
