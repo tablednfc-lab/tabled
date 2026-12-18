@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import { hotelFolioCharges, hotelStays } from "@/lib/db/schema";
 import { apiError, requireApiHotelRestaurant, requireApiUser } from "@/lib/api";
 import { summarizeFolio } from "@/lib/hotel-folio";
+import { serializeStay } from "@/lib/hotel-stay-serialize";
 
 export const dynamic = "force-dynamic";
 
@@ -33,16 +34,7 @@ export async function GET(
     });
 
     return Response.json({
-      stay: {
-        id: stay.id,
-        roomId: stay.roomId,
-        roomLabel: stay.roomLabel,
-        guestName: stay.guestName,
-        guestPhone: stay.guestPhone,
-        status: stay.status,
-        openedAt: stay.openedAt.toISOString(),
-        closedAt: stay.closedAt ? stay.closedAt.toISOString() : null,
-      },
+      stay: serializeStay(stay),
       charges: charges.map((charge) => ({
         id: charge.id,
         kind: charge.kind,

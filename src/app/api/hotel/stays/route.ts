@@ -7,6 +7,7 @@ import { FOLIO_PAYMENT_METHODS, roomStatusLabel } from "@/lib/hotel";
 import { summarizeFolio } from "@/lib/hotel-folio";
 import { serializeStay } from "@/lib/hotel-stay-serialize";
 import {
+  isRoomFreeForWindow,
   MAX_STAY_NIGHTS,
   nightsBetween,
   roomRentLabel,
@@ -21,9 +22,10 @@ const checkInSchema = z.object({
   guestName: z.string().trim().min(1, "Enter the guest's name.").max(120),
   guestPhone: z.string().trim().min(3, "Enter the guest's mobile number.").max(24),
   guestEmail: z.string().trim().email("Enter a valid email.").max(160).optional(),
-  guestAddress: z.string().trim().max(300).optional(),
-  idProofType: z.string().trim().max(40).optional(),
-  idProofNumber: z.string().trim().max(60).optional(),
+  guestAddress: z.string().trim().min(1, "Enter the guest's address.").max(300),
+  idProofType: z.string().trim().min(1, "Choose an ID proof type.").max(40),
+  idProofNumber: z.string().trim().min(1, "Enter the ID proof number.").max(60),
+  checkInAt: z.string().optional(),
   expectedCheckOutAt: z.string().min(1, "Choose an expected checkout time."),
   adults: z.number().int().min(1, "At least one adult is required.").max(30),
   children: z.number().int().min(0).max(30),
@@ -101,14 +103,25 @@ export async function POST(request: Request) {
   const input = parsed.data;
 
   const now = new Date();
+  const checkInAt = input.checkInAt ? new Date(input.checkInAt) : now;
+  if (!Number.isFinite(checkInAt.getTime())) {
+    return apiError("Choose a valid check-in time.");
+  }
+  if (checkInAt.getTime() > now.getTime() + 5 * 60 * 1000) {
+    return apiError("Check-in time cannot be in the future.");
+  }
+  if (checkInAt.getTime() < now.getTime() - 30 * 24 * 60 * 60 * 1000) {
+    return apiError("Check-in time is too far in the past.");
+  }
+
   const expectedCheckOutAt = new Date(input.expectedCheckOutAt);
   if (!Number.isFinite(expectedCheckOutAt.getTime())) {
     return apiError("Choose a valid expected checkout time.");
   }
-  if (expectedCheckOutAt.getTime() <= now.getTime()) {
-    return apiError("Expected checkout must be in the future.");
+  if (expectedCheckOutAt.getTime() <= checkInAt.getTime()) {
+    return apiError("Expected checkout must be after check-in.");
   }
-  const nights = nightsBetween(now, expectedCheckOutAt);
+  const nights = nightsBetween(checkInAt, expectedCheckOutAt);
   if (nights < 1 || nights > MAX_STAY_NIGHTS) {
     return apiError(`A stay must be between 1 and ${MAX_STAY_NIGHTS} nights.`);
   }
@@ -141,18 +154,23 @@ export async function POST(request: Request) {
         throw new Error(room.status === "occupied" ? "ROOM_OCCUPIED" : "ROOM_BUSY");
       }
 
-      const [openStay] = await tx
-        .select({ id: hotelStays.id })
+      const roomStays = await tx
+        .select({
+          checkInAt: hotelStays.checkInAt,
+          expectedCheckOutAt: hotelStays.expectedCheckOutAt,
+          closedAt: hotelStays.closedAt,
+        })
         .from(hotelStays)
         .where(
           and(
             eq(hotelStays.roomId, room.id),
             eq(hotelStays.restaurantId, restaurant.id),
-            eq(hotelStays.status, "open"),
           ),
         )
-        .limit(1);
-      if (openStay) throw new Error("ROOM_OCCUPIED");
+        .limit(500);
+      if (!isRoomFreeForWindow(roomStays, checkInAt, expectedCheckOutAt)) {
+        throw new Error("ROOM_BOOKED");
+      }
 
       const [stay] = await tx
         .insert(hotelStays)
@@ -168,7 +186,7 @@ export async function POST(request: Request) {
           idProofNumber: optionalText(input.idProofNumber),
           notes: optionalText(input.notes),
           status: "open",
-          checkInAt: now,
+          checkInAt,
           expectedCheckOutAt,
           nights,
           ratePerNight: input.ratePerNight,
@@ -240,6 +258,12 @@ export async function POST(request: Request) {
       }
       if (error.message === "ROOM_OCCUPIED") {
         return apiError("This room already has a guest checked in.", 409);
+      }
+      if (error.message === "ROOM_BOOKED") {
+        return apiError(
+          "This room is already booked for the selected dates. Pick another room.",
+          409,
+        );
       }
       if (error.message === "ROOM_BUSY") {
         const room = await db.query.hotelRooms.findFirst({

@@ -65,3 +65,80 @@ export function roomRentLabel(
   const rate = (ratePerNight / 100).toFixed(ratePerNight % 100 === 0 ? 0 : 2);
   return `Room rent · ${nightLabel} @ ₹${rate}${suffix ? ` ${suffix}` : ""}`;
 }
+
+export type StayWindowLike = {
+  checkInAt: Date | string;
+  expectedCheckOutAt: Date | string | null;
+  closedAt: Date | string | null;
+};
+
+/**
+ * End of the interval a stay occupies: expected checkout while still in-house,
+ * actual checkout once closed, otherwise open-ended (never free).
+ */
+export function stayWindowEnd(stay: StayWindowLike): number {
+  const source = stay.expectedCheckOutAt ?? stay.closedAt;
+  const end = source ? new Date(source).getTime() : Number.POSITIVE_INFINITY;
+  return Number.isFinite(end) ? end : Number.POSITIVE_INFINITY;
+}
+
+/**
+ * Half-open interval overlap check used for room allotment. Two stays conflict
+ * when one starts before the other ends. A stay without an expected checkout is
+ * treated as occupying the room indefinitely.
+ */
+export function staysOverlap(
+  firstStart: Date | string | number,
+  firstEnd: Date | string | number,
+  secondStart: Date | string | number,
+  secondEnd: Date | string | number,
+): boolean {
+  const aStart = new Date(firstStart).getTime();
+  const aEnd = new Date(firstEnd).getTime();
+  const bStart = new Date(secondStart).getTime();
+  const bEnd = new Date(secondEnd).getTime();
+  if (!Number.isFinite(aStart) || !Number.isFinite(aEnd)) return false;
+  if (!Number.isFinite(bStart) || !Number.isFinite(bEnd)) return false;
+  return aStart < bEnd && bStart < aEnd;
+}
+
+/**
+ * Whether a set of stays leaves a room free for the requested window. Rooms are
+ * only blocked by stays that actually overlap it, so a completed past stay does
+ * not make the room unavailable forever.
+ */
+export function isRoomFreeForWindow(
+  stays: StayWindowLike[],
+  checkIn: Date | string | number,
+  checkOut: Date | string | number,
+): boolean {
+  const start = new Date(checkIn).getTime();
+  const end = new Date(checkOut).getTime();
+  if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) return false;
+  return stays.every(
+    (stay) => !staysOverlap(new Date(stay.checkInAt), stayWindowEnd(stay), start, end),
+  );
+}
+
+/**
+ * Formats an instant for an `<input type="datetime-local">` value using the
+ * browser's local timezone. Kept pure and client-safe so forms and previews
+ * agree with what the owner sees.
+ */
+export function toDateTimeLocal(value: Date | string | number): string {
+  const date = new Date(value);
+  if (!Number.isFinite(date.getTime())) return "";
+  const pad = (part: number) => String(part).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(
+    date.getDate(),
+  )}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+/** Parses a datetime-local value, returning null when it is incomplete. */
+export function fromDateTimeLocal(value: string): Date | null {
+  if (!value) return null;
+  const date = new Date(value);
+  return Number.isFinite(date.getTime()) ? date : null;
+}
+
+

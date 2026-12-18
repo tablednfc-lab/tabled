@@ -9,6 +9,7 @@ import {
   Boxes,
   ClipboardList,
   CreditCard,
+  KeyRound,
   LayoutDashboard,
   Menu as MenuIcon,
   Printer,
@@ -41,6 +42,7 @@ const NAV = [
 ];
 
 const HOTEL_NAV = [
+  { href: "/dashboard/hotel/check-in", label: "Guest Check-in", icon: KeyRound },
   { href: "/dashboard/hotel/rooms", label: "Rooms & QR", icon: BedDouble },
   { href: "/dashboard/hotel/services", label: "Guest services", icon: Sparkles },
   { href: "/dashboard/hotel/requests", label: "Requests", icon: ClipboardList },

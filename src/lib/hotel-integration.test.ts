@@ -45,6 +45,7 @@ let staysRoute: typeof import("@/app/api/hotel/stays/route");
 let stayRoute: typeof import("@/app/api/hotel/stays/[stayId]/route");
 let settleRoute: typeof import("@/app/api/hotel/stays/[stayId]/settle/route");
 let checkoutRoute: typeof import("@/app/api/hotel/stays/[stayId]/checkout/route");
+let extendRoute: typeof import("@/app/api/hotel/stays/[stayId]/extend/route");
 let publicContextRoute: typeof import("@/app/api/public/hotel/[token]/route");
 let publicRequestsRoute: typeof import("@/app/api/public/hotel/[token]/requests/route");
 let publicOrdersRoute: typeof import("@/app/api/public/hotel/[token]/orders/route");
@@ -300,6 +301,7 @@ beforeAll(async () => {
   stayRoute = await import("@/app/api/hotel/stays/[stayId]/route");
   settleRoute = await import("@/app/api/hotel/stays/[stayId]/settle/route");
   checkoutRoute = await import("@/app/api/hotel/stays/[stayId]/checkout/route");
+  extendRoute = await import("@/app/api/hotel/stays/[stayId]/extend/route");
   publicContextRoute = await import("@/app/api/public/hotel/[token]/route");
   publicRequestsRoute = await import(
     "@/app/api/public/hotel/[token]/requests/route"
@@ -1660,7 +1662,7 @@ describe("folio, payment and checkout", () => {
     expect(storedStay.status).toBe("open");
   });
 
-  test("checkout succeeds after settlement, frees the room and is not repeatable", async () => {
+  test("checkout succeeds after settlement, sends the room to cleaning and is not repeatable", async () => {
     const { stay, room } = await setupStayWithCharges();
     await settleRoute.POST(
       req(`/api/hotel/stays/${stay.id}/settle`, "POST", {
@@ -1687,7 +1689,9 @@ describe("folio, payment and checkout", () => {
       .select()
       .from(schema.hotelRooms)
       .where(eqOp(schema.hotelRooms.id, room.id));
-    expect(storedRoom.status).toBe("available");
+    expect(storedRoom.status).toBe("cleaning");
+    expect(storedRoom.qrEnabled).toBe(false);
+    expect(storedRoom.qrToken).toBe(room.qrToken);
 
     const repeat = await checkoutRoute.POST(
       req(`/api/hotel/stays/${stay.id}/checkout`, "POST"),
@@ -1707,6 +1711,16 @@ describe("folio, payment and checkout", () => {
     await checkoutRoute.POST(
       req(`/api/hotel/stays/${stay.id}/checkout`, "POST"),
       params({ stayId: stay.id }),
+    );
+
+    // Housekeeping releases the room and the desk re-enables the same QR.
+    await roomRoute.PATCH(
+      req(`/api/hotel/rooms/${room.id}`, "PATCH", { status: "available" }),
+      params({ id: room.id }),
+    );
+    await qrRoute.PATCH(
+      req(`/api/hotel/rooms/${room.id}/qr`, "PATCH", { enabled: true }),
+      params({ id: room.id }),
     );
 
     const res = await publicRequestsRoute.POST(
@@ -1762,6 +1776,373 @@ describe("folio, payment and checkout", () => {
         )
       ).status,
     ).toBe(404);
+  });
+});
+
+describe("guest check-in, room allotment, extension and checkout", () => {
+  function checkInPayload(
+    roomId: string,
+    overrides: Record<string, unknown> = {},
+  ) {
+    const now = Date.now();
+    return {
+      roomId,
+      guestName: "Asha Rao",
+      guestPhone: "+91 90000 00001",
+      guestEmail: "asha.private@example.com",
+      guestAddress: "12 Lake Road, Bengaluru",
+      idProofType: "Aadhaar",
+      idProofNumber: "1234 5678 9012",
+      checkInAt: new Date(now - 60_000).toISOString(),
+      expectedCheckOutAt: new Date(now + 20 * 60 * 60 * 1000).toISOString(),
+      adults: 2,
+      children: 1,
+      ratePerNight: 150000,
+      advanceAmount: 0,
+      notes: "Late arrival",
+      ...overrides,
+    };
+  }
+
+  function postCheckIn(roomId: string, overrides: Record<string, unknown> = {}) {
+    return staysRoute.POST(
+      req("/api/hotel/stays", "POST", checkInPayload(roomId, overrides)),
+    );
+  }
+
+  test("check-in saves the guest, allots the room, charges rent and enables the same QR", async () => {
+    const biz = await createBusiness();
+    login(biz.userId);
+    const room = await addRoom(biz.restaurantId, "101", {
+      status: "available",
+      qrEnabled: false,
+    });
+
+    const res = await postCheckIn(room.id);
+    expect(res.status).toBe(201);
+    const data = await json(res);
+    expect(data.stay.status).toBe("open");
+    expect(data.stay.guestName).toBe("Asha Rao");
+    expect(data.stay.guestPhone).toBe("+91 90000 00001");
+    expect(data.stay.guestEmail).toBe("asha.private@example.com");
+    expect(data.stay.guestAddress).toBe("12 Lake Road, Bengaluru");
+    expect(data.stay.idProofType).toBe("Aadhaar");
+    expect(data.stay.idProofNumber).toBe("1234 5678 9012");
+    expect(data.stay.nights).toBe(1);
+    expect(data.stay.adults).toBe(2);
+    expect(data.stay.children).toBe(1);
+    expect(data.stay.ratePerNight).toBe(150000);
+    expect(data.stay.notes).toBe("Late arrival");
+    expect(data.summary.total).toBe(150000);
+    expect(data.summary.roomTotal).toBe(150000);
+    expect(data.summary.balance).toBe(150000);
+
+    const [storedRoom] = await db
+      .select()
+      .from(schema.hotelRooms)
+      .where(eqOp(schema.hotelRooms.id, room.id));
+    expect(storedRoom.status).toBe("occupied");
+    expect(storedRoom.qrEnabled).toBe(true);
+    expect(storedRoom.qrToken).toBe(room.qrToken);
+
+    const charges = await db.select().from(schema.hotelFolioCharges);
+    expect(charges.length).toBe(1);
+    expect(charges[0].kind).toBe("room");
+    expect(charges[0].amount).toBe(150000);
+    expect(charges[0].isPaid).toBe(false);
+
+    const detail = await json(
+      await stayRoute.GET(
+        req(`/api/hotel/stays/${data.stay.id}`, "GET"),
+        params({ stayId: data.stay.id }),
+      ),
+    );
+    expect(detail.summary.roomTotal).toBe(150000);
+    expect(detail.stay.guestAddress).toBe("12 Lake Road, Bengaluru");
+
+    const list = await json(await staysRoute.GET(req("/api/hotel/stays", "GET")));
+    expect(list.stays[0].balance).toBe(150000);
+    expect(list.stays[0].guestPhone).toBe("+91 90000 00001");
+
+    const publicContext = await publicContextRoute.GET(
+      req(`/api/public/hotel/${room.qrToken}`, "GET"),
+      params({ token: room.qrToken }),
+    );
+    expect(publicContext.status).toBe(200);
+    const publicData = await json(publicContext);
+    expect(publicData.orderingEnabled).toBe(true);
+    expect(publicData.hasOpenStay).toBe(true);
+    const serialized = JSON.stringify(publicData);
+    expect(serialized.includes("90000 00001")).toBe(false);
+    expect(serialized.includes("asha.private@example.com")).toBe(false);
+    expect(serialized.includes("12 Lake Road")).toBe(false);
+    expect(serialized.includes("1234 5678 9012")).toBe(false);
+  });
+
+  test("an advance is recorded as paid room rent without duplicating the rent charge", async () => {
+    const biz = await createBusiness();
+    login(biz.userId);
+    const room = await addRoom(biz.restaurantId, "102");
+
+    const res = await postCheckIn(room.id, {
+      advanceAmount: 50000,
+      advancePaymentMethod: "upi",
+    });
+    expect(res.status).toBe(201);
+    const data = await json(res);
+    expect(data.summary.total).toBe(150000);
+    expect(data.summary.paid).toBe(50000);
+    expect(data.summary.balance).toBe(100000);
+
+    const charges = await db.select().from(schema.hotelFolioCharges);
+    expect(charges.length).toBe(2);
+    expect(charges.every((charge) => charge.kind === "room")).toBe(true);
+    expect(charges.reduce((sum, charge) => sum + charge.amount, 0)).toBe(150000);
+    const paid = charges.find((charge) => charge.isPaid);
+    expect(paid?.amount).toBe(50000);
+    expect(paid?.paymentMethod).toBe("upi");
+
+    const again = await postCheckIn(room.id);
+    expect(again.status).toBe(409);
+    expect(await db.select().from(schema.hotelFolioCharges)).toHaveLength(2);
+  });
+
+  test("check-in rejects a room already booked for overlapping dates", async () => {
+    const biz = await createBusiness();
+    login(biz.userId);
+    const room = await addRoom(biz.restaurantId, "103");
+
+    const now = Date.now();
+    const tomorrow = new Date(now + 24 * 60 * 60 * 1000);
+    tomorrow.setHours(10, 0, 0, 0);
+    const futureEnd = new Date(tomorrow.getTime() + 10 * 60 * 60 * 1000);
+    await db.insert(schema.hotelStays).values({
+      restaurantId: biz.restaurantId,
+      roomId: room.id,
+      roomLabel: room.label,
+      guestName: "Future Guest",
+      status: "closed",
+      checkInAt: tomorrow,
+      expectedCheckOutAt: futureEnd,
+    });
+
+    const blocked = await postCheckIn(room.id, {
+      expectedCheckOutAt: futureEnd.toISOString(),
+    });
+    expect(blocked.status).toBe(409);
+    expect((await json(blocked)).error).toContain("booked for the selected dates");
+
+    const free = await postCheckIn(room.id, {
+      expectedCheckOutAt: new Date(now + 8 * 60 * 60 * 1000).toISOString(),
+    });
+    expect(free.status).toBe(201);
+  });
+
+  test("extension updates the same stay, adds only extra rent and keeps the QR token", async () => {
+    const biz = await createBusiness();
+    login(biz.userId);
+    const room = await addRoom(biz.restaurantId, "104");
+    const checkedIn = await json(await postCheckIn(room.id));
+    const stayId = checkedIn.stay.id;
+    const newCheckout = new Date(
+      new Date(checkedIn.stay.expectedCheckOutAt).getTime() +
+        24 * 60 * 60 * 1000,
+    );
+
+    const res = await extendRoute.POST(
+      req(`/api/hotel/stays/${stayId}/extend`, "POST", {
+        expectedCheckOutAt: newCheckout.toISOString(),
+      }),
+      params({ stayId }),
+    );
+    expect(res.status).toBe(200);
+    const data = await json(res);
+    expect(data.stay.id).toBe(stayId);
+    expect(data.stay.nights).toBe(2);
+    expect(data.additionalNights).toBe(1);
+    expect(data.additionalRent).toBe(150000);
+    expect(data.summary.roomTotal).toBe(300000);
+    expect(data.summary.balance).toBe(300000);
+    expect(new Date(data.stay.expectedCheckOutAt).getTime()).toBe(
+      newCheckout.getTime(),
+    );
+
+    expect(await db.select().from(schema.hotelStays)).toHaveLength(1);
+    const charges = await db.select().from(schema.hotelFolioCharges);
+    expect(charges).toHaveLength(2);
+    expect(charges.every((charge) => charge.kind === "room")).toBe(true);
+    expect(charges.reduce((sum, charge) => sum + charge.amount, 0)).toBe(300000);
+
+    const [storedRoom] = await db
+      .select()
+      .from(schema.hotelRooms)
+      .where(eqOp(schema.hotelRooms.id, room.id));
+    expect(storedRoom.qrToken).toBe(room.qrToken);
+    expect(storedRoom.qrEnabled).toBe(true);
+
+    const earlier = await extendRoute.POST(
+      req(`/api/hotel/stays/${stayId}/extend`, "POST", {
+        expectedCheckOutAt: checkedIn.stay.expectedCheckOutAt,
+      }),
+      params({ stayId }),
+    );
+    expect(earlier.status).toBe(400);
+
+    const other = await createBusiness({ name: "Other" });
+    login(other.userId);
+    const cross = await extendRoute.POST(
+      req(`/api/hotel/stays/${stayId}/extend`, "POST", {
+        expectedCheckOutAt: newCheckout.toISOString(),
+      }),
+      params({ stayId }),
+    );
+    expect(cross.status).toBe(404);
+  });
+
+  test("checkout blocks unpaid stays, supports an auditable waiver and sends the room to cleaning", async () => {
+    const biz = await createBusiness();
+    login(biz.userId);
+    const room = await addRoom(biz.restaurantId, "105");
+    const checkedIn = await json(await postCheckIn(room.id));
+    const stayId = checkedIn.stay.id;
+    const balance = checkedIn.summary.balance;
+    expect(balance).toBe(150000);
+
+    const blocked = await checkoutRoute.POST(
+      req(`/api/hotel/stays/${stayId}/checkout`, "POST"),
+      params({ stayId }),
+    );
+    expect(blocked.status).toBe(409);
+    let [storedStay] = await db
+      .select()
+      .from(schema.hotelStays)
+      .where(eqOp(schema.hotelStays.id, stayId));
+    expect(storedStay.status).toBe("open");
+
+    const tooMuch = await checkoutRoute.POST(
+      req(`/api/hotel/stays/${stayId}/checkout`, "POST", {
+        waiverAmount: 200000,
+        waiverReason: "Owner approval",
+      }),
+      params({ stayId }),
+    );
+    expect(tooMuch.status).toBe(400);
+
+    const noReason = await checkoutRoute.POST(
+      req(`/api/hotel/stays/${stayId}/checkout`, "POST", {
+        waiverAmount: balance,
+      }),
+      params({ stayId }),
+    );
+    expect(noReason.status).toBe(400);
+
+    const res = await checkoutRoute.POST(
+      req(`/api/hotel/stays/${stayId}/checkout`, "POST", {
+        waiverAmount: balance,
+        waiverReason: "Owner approved goodwill credit",
+      }),
+      params({ stayId }),
+    );
+    expect(res.status).toBe(200);
+    const data = await json(res);
+    expect(data.summary.balance).toBe(0);
+    expect(data.summary.adjustmentTotal).toBe(-balance);
+
+    [storedStay] = await db
+      .select()
+      .from(schema.hotelStays)
+      .where(eqOp(schema.hotelStays.id, stayId));
+    expect(storedStay.status).toBe("closed");
+    expect(storedStay.closedAt instanceof Date).toBe(true);
+    // Guest history survives checkout.
+    expect(storedStay.guestName).toBe("Asha Rao");
+    expect(storedStay.guestPhone).toBe("+91 90000 00001");
+    expect(storedStay.idProofNumber).toBe("1234 5678 9012");
+
+    const [storedRoom] = await db
+      .select()
+      .from(schema.hotelRooms)
+      .where(eqOp(schema.hotelRooms.id, room.id));
+    expect(storedRoom.status).toBe("cleaning");
+    expect(storedRoom.qrEnabled).toBe(false);
+    expect(storedRoom.qrToken).toBe(room.qrToken);
+
+    const adjustment = await db
+      .select()
+      .from(schema.hotelFolioCharges)
+      .where(eqOp(schema.hotelFolioCharges.kind, "adjustment"));
+    expect(adjustment).toHaveLength(1);
+    expect(adjustment[0].amount).toBe(-balance);
+    expect(adjustment[0].isPaid).toBe(false);
+    expect(adjustment[0].description).toContain("Owner approved");
+
+    // Settling later must not turn the waiver into a payment.
+    await settleRoute.POST(
+      req(`/api/hotel/stays/${stayId}/settle`, "POST", {
+        paymentMethod: "cash",
+      }),
+      params({ stayId }),
+    );
+    const [adjustmentAfter] = await db
+      .select()
+      .from(schema.hotelFolioCharges)
+      .where(eqOp(schema.hotelFolioCharges.kind, "adjustment"));
+    expect(adjustmentAfter.isPaid).toBe(false);
+
+    const publicAfter = await json(
+      await publicContextRoute.GET(
+        req(`/api/public/hotel/${room.qrToken}`, "GET"),
+        params({ token: room.qrToken }),
+      ),
+    );
+    expect(publicAfter.orderingEnabled).toBe(false);
+    expect(publicAfter.hasOpenStay).toBe(false);
+    const blockedGuest = await publicRequestsRoute.POST(
+      req(`/api/public/hotel/${room.qrToken}/requests`, "POST", {
+        customLabel: "Towel",
+      }),
+      params({ token: room.qrToken }),
+    );
+    expect(blockedGuest.status).toBe(403);
+
+    const repeat = await checkoutRoute.POST(
+      req(`/api/hotel/stays/${stayId}/checkout`, "POST"),
+      params({ stayId }),
+    );
+    expect(repeat.status).toBe(409);
+
+    const extendClosed = await extendRoute.POST(
+      req(`/api/hotel/stays/${stayId}/extend`, "POST", {
+        expectedCheckOutAt: new Date(Date.now() + 48 * 60 * 60 * 1000).toISOString(),
+      }),
+      params({ stayId }),
+    );
+    expect(extendClosed.status).toBe(409);
+  });
+
+  test("check-in validates required guest fields and room ownership", async () => {
+    const biz = await createBusiness();
+    login(biz.userId);
+    const room = await addRoom(biz.restaurantId, "106");
+
+    for (const overrides of [
+      { guestName: "" },
+      { guestAddress: "" },
+      { idProofType: "" },
+      { idProofNumber: "" },
+      { guestPhone: "" },
+      { expectedCheckOutAt: new Date(Date.now() - 60_000).toISOString() },
+      { advanceAmount: 999999 },
+    ]) {
+      const res = await postCheckIn(room.id, overrides);
+      expect(res.status).toBe(400);
+    }
+
+    const other = await createBusiness({ name: "Other hotel" });
+    login(other.userId);
+    const cross = await postCheckIn(room.id);
+    expect(cross.status).toBe(404);
+    expect(await db.select().from(schema.hotelStays)).toHaveLength(0);
   });
 });
 

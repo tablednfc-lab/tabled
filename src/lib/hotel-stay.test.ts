@@ -1,10 +1,12 @@
 import { describe, expect, test } from "bun:test";
 import {
   additionalNightsForExtension,
+  isRoomFreeForWindow,
   nightsBetween,
   roomRentLabel,
   roomRentTotal,
   splitAdvance,
+  staysOverlap,
 } from "./hotel-stay";
 
 describe("stay night maths", () => {
@@ -72,5 +74,73 @@ describe("room rent maths", () => {
   test("renders a readable rent line", () => {
     expect(roomRentLabel(1, 150000)).toBe("Room rent · 1 night @ ₹1500");
     expect(roomRentLabel(2, 150050)).toBe("Room rent · 2 nights @ ₹1500.50");
+  });
+});
+
+describe("room availability windows", () => {
+  const stay = (
+    start: string,
+    end: string | null,
+    closedAt: string | null = null,
+  ) => ({ checkInAt: start, expectedCheckOutAt: end, closedAt });
+
+  test("detects overlapping stay windows", () => {
+    expect(
+      staysOverlap(
+        "2026-12-18T10:00:00.000Z",
+        "2026-12-20T10:00:00.000Z",
+        "2026-12-19T10:00:00.000Z",
+        "2026-12-21T10:00:00.000Z",
+      ),
+    ).toBe(true);
+    expect(
+      staysOverlap(
+        "2026-12-18T10:00:00.000Z",
+        "2026-12-20T10:00:00.000Z",
+        "2026-12-20T10:00:00.000Z",
+        "2026-12-21T10:00:00.000Z",
+      ),
+    ).toBe(false);
+  });
+
+  test("a closed stay only blocks its actual dates", () => {
+    const past = stay(
+      "2026-12-10T10:00:00.000Z",
+      "2026-12-15T10:00:00.000Z",
+      "2026-12-14T09:00:00.000Z",
+    );
+    expect(
+      isRoomFreeForWindow([past], "2026-12-18T14:00:00.000Z", "2026-12-20T11:00:00.000Z"),
+    ).toBe(true);
+    expect(
+      isRoomFreeForWindow([past], "2026-12-13T14:00:00.000Z", "2026-12-14T11:00:00.000Z"),
+    ).toBe(false);
+  });
+
+  test("an open stay blocks any overlapping window", () => {
+    const current = stay("2026-12-18T10:00:00.000Z", "2026-12-20T11:00:00.000Z");
+    expect(
+      isRoomFreeForWindow([current], "2026-12-19T12:00:00.000Z", "2026-12-22T11:00:00.000Z"),
+    ).toBe(false);
+    expect(
+      isRoomFreeForWindow([current], "2026-12-20T12:00:00.000Z", "2026-12-22T11:00:00.000Z"),
+    ).toBe(true);
+  });
+
+  test("a stay without expected checkout blocks the room", () => {
+    const openEnded = stay("2026-12-18T10:00:00.000Z", null);
+    expect(
+      isRoomFreeForWindow(
+        [openEnded],
+        "2027-01-01T12:00:00.000Z",
+        "2027-01-03T11:00:00.000Z",
+      ),
+    ).toBe(false);
+  });
+
+  test("invalid request windows are never available", () => {
+    expect(
+      isRoomFreeForWindow([], "2026-12-20T11:00:00.000Z", "2026-12-18T11:00:00.000Z"),
+    ).toBe(false);
   });
 });

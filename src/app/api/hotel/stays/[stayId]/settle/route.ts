@@ -1,4 +1,4 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, ne } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/lib/db";
 import { hotelFolioCharges, hotelStays } from "@/lib/db/schema";
@@ -62,6 +62,8 @@ export async function POST(
           and(
             eq(hotelFolioCharges.stayId, stay.id),
             eq(hotelFolioCharges.isPaid, false),
+            // Waivers/credits already reduced the bill — never mark them paid.
+            ne(hotelFolioCharges.kind, "adjustment"),
           ),
         );
 

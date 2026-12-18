@@ -1,17 +1,25 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, gte } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { hotelStays } from "@/lib/db/schema";
 import { requireRestaurant } from "@/lib/session";
 import { businessHasHotel } from "@/lib/hotel";
-import { summarizeFolio } from "@/lib/hotel-folio";
+import { summarizeFolio, type FolioChargeLike } from "@/lib/hotel-folio";
+import { serializeStay, type HotelStayRecord } from "@/lib/hotel-stay-serialize";
 import {
   HotelFolio,
   type StaySummaryRow,
 } from "@/components/dashboard/hotel-folio";
 
 export const metadata: Metadata = { title: "Room bills" };
+
+function toRow(stay: HotelStayRecord & { charges: FolioChargeLike[] }) {
+  return {
+    ...serializeStay(stay),
+    ...summarizeFolio(stay.charges),
+  } satisfies StaySummaryRow;
+}
 
 export default async function HotelFolioPage({
   searchParams,
@@ -23,39 +31,35 @@ export default async function HotelFolioPage({
 
   const { stay: initialStayId } = await searchParams;
 
-  const stays = await db.query.hotelStays.findMany({
-    where: and(
-      eq(hotelStays.restaurantId, restaurant.id),
-      eq(hotelStays.status, "open"),
-    ),
-    orderBy: [desc(hotelStays.openedAt)],
-    limit: 100,
-    with: { charges: true },
-  });
+  const startOfDay = new Date();
+  startOfDay.setHours(0, 0, 0, 0);
 
-  const rows: StaySummaryRow[] = stays.map((stay) => {
-    const summary = summarizeFolio(stay.charges);
-    return {
-      id: stay.id,
-      roomId: stay.roomId,
-      roomLabel: stay.roomLabel,
-      guestName: stay.guestName,
-      guestPhone: stay.guestPhone,
-      status: stay.status,
-      openedAt: stay.openedAt.toISOString(),
-      closedAt: stay.closedAt ? stay.closedAt.toISOString() : null,
-      total: summary.total,
-      paid: summary.paid,
-      balance: summary.balance,
-      foodTotal: summary.foodTotal,
-      serviceTotal: summary.serviceTotal,
-      chargeCount: summary.chargeCount,
-    };
-  });
+  const [openStays, pastStays] = await Promise.all([
+    db.query.hotelStays.findMany({
+      where: and(
+        eq(hotelStays.restaurantId, restaurant.id),
+        eq(hotelStays.status, "open"),
+      ),
+      orderBy: [desc(hotelStays.checkInAt)],
+      limit: 100,
+      with: { charges: true },
+    }),
+    db.query.hotelStays.findMany({
+      where: and(
+        eq(hotelStays.restaurantId, restaurant.id),
+        eq(hotelStays.status, "closed"),
+        gte(hotelStays.closedAt, startOfDay),
+      ),
+      orderBy: [desc(hotelStays.closedAt)],
+      limit: 50,
+      with: { charges: true },
+    }),
+  ]);
 
   return (
     <HotelFolio
-      stays={rows}
+      stays={openStays.map(toRow)}
+      pastStays={pastStays.map(toRow)}
       initialStayId={initialStayId}
       currency={restaurant.currency}
     />
