@@ -42,6 +42,8 @@ describe("folio summary", () => {
       balance: 0,
       foodTotal: 0,
       serviceTotal: 0,
+      roomTotal: 0,
+      adjustmentTotal: 0,
       chargeCount: 0,
     });
     expect(isFolioSettled([])).toBe(true);
@@ -63,6 +65,35 @@ describe("folio summary", () => {
     ];
     expect(isFolioSettled(charges)).toBe(false);
     expect(summarizeFolio(charges).balance).toBe(3000);
+  });
+
+  test("separates room rent from food and services", () => {
+    const summary = summarizeFolio([
+      { kind: "room", amount: 300000, isPaid: false },
+      { kind: "food", amount: 20000, isPaid: true },
+      { kind: "service", amount: 5000, isPaid: false },
+    ]);
+    expect(summary.total).toBe(325000);
+    expect(summary.paid).toBe(20000);
+    expect(summary.balance).toBe(305000);
+    expect(summary.roomTotal).toBe(300000);
+    expect(summary.foodTotal).toBe(20000);
+    expect(summary.serviceTotal).toBe(5000);
+  });
+
+  test("a waiver adjustment reduces the balance without counting as paid", () => {
+    const summary = summarizeFolio([
+      { kind: "room", amount: 100000, isPaid: false },
+      { kind: "food", amount: 20000, isPaid: false },
+      { kind: "adjustment", amount: -15000, isPaid: false },
+    ]);
+    expect(summary.total).toBe(105000);
+    expect(summary.paid).toBe(0);
+    expect(summary.balance).toBe(105000);
+    expect(summary.adjustmentTotal).toBe(-15000);
+    expect(
+      isFolioSettled([{ kind: "adjustment", amount: -5000, isPaid: false }]),
+    ).toBe(true);
   });
 
   test("ignores non-finite amounts defensively", () => {

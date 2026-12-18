@@ -514,9 +514,24 @@ export const hotelStays = pgTable(
     roomLabel: text("room_label").notNull(),
     guestName: text("guest_name"),
     guestPhone: text("guest_phone"),
+    guestEmail: text("guest_email"),
+    guestAddress: text("guest_address"),
+    idProofType: text("id_proof_type"),
+    idProofNumber: text("id_proof_number"),
+    notes: text("notes"),
     status: text("status").notNull().default("open"),
     openedAt: timestamp("opened_at").defaultNow().notNull(),
+    // Actual arrival captured by the owner at check-in. `openedAt` is kept for
+    // backwards compatibility with stays opened by an early guest action.
+    checkInAt: timestamp("check_in_at").defaultNow().notNull(),
+    expectedCheckOutAt: timestamp("expected_check_out_at"),
+    // Actual checkout. `closedAt` is also used by the legacy checkout flow.
     closedAt: timestamp("closed_at"),
+    nights: integer("nights").notNull().default(1),
+    ratePerNight: integer("rate_per_night").notNull().default(0),
+    adults: integer("adults").notNull().default(1),
+    children: integer("children").notNull().default(0),
+    advanceAmount: integer("advance_amount").notNull().default(0),
     createdAt: timestamp("created_at").defaultNow().notNull(),
   },
   (table) => [
@@ -529,6 +544,14 @@ export const hotelStays = pgTable(
       .on(table.roomId)
       .where(sql`${table.status} = 'open'`),
     check("hotel_stays_status_check", sql`${table.status} in ('open','closed')`),
+    check("hotel_stays_nights_check", sql`${table.nights} >= 1`),
+    check("hotel_stays_rate_check", sql`${table.ratePerNight} >= 0`),
+    check("hotel_stays_adults_check", sql`${table.adults} >= 1`),
+    check("hotel_stays_children_check", sql`${table.children} >= 0`),
+    check(
+      "hotel_stays_advance_check",
+      sql`${table.advanceAmount} >= 0`,
+    ),
   ],
 );
 
@@ -629,7 +652,7 @@ export const hotelFolioCharges = pgTable(
       .where(sql`${table.requestId} is not null`),
     check(
       "hotel_folio_charges_kind_check",
-      sql`${table.kind} in ('food','service')`,
+      sql`${table.kind} in ('food','service','room','adjustment')`,
     ),
     check("hotel_folio_charges_quantity_check", sql`${table.quantity} > 0`),
     check(

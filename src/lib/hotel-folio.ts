@@ -10,26 +10,34 @@ export type FolioSummary = {
   balance: number;
   foodTotal: number;
   serviceTotal: number;
+  roomTotal: number;
+  adjustmentTotal: number;
   chargeCount: number;
 };
 
 /**
  * Pure folio maths over a stay's charges. All amounts are minor units (paise).
  * Free services never reach the folio, so `serviceTotal` only reflects paid
- * services. `balance` is what the guest still owes.
+ * services. Waivers/credits are stored as negative `adjustment` rows: they
+ * reduce `total` without counting as money paid, so `balance` drops correctly.
+ * `paid` therefore ignores adjustments, and `balance` is what the guest owes.
  */
 export function summarizeFolio(charges: FolioChargeLike[]): FolioSummary {
   let total = 0;
   let paid = 0;
   let foodTotal = 0;
   let serviceTotal = 0;
+  let roomTotal = 0;
+  let adjustmentTotal = 0;
 
   for (const charge of charges) {
     const amount = Number.isFinite(charge.amount) ? charge.amount : 0;
     total += amount;
-    if (charge.isPaid) paid += amount;
+    if (charge.isPaid && charge.kind !== "adjustment") paid += amount;
     if (charge.kind === "food") foodTotal += amount;
     else if (charge.kind === "service") serviceTotal += amount;
+    else if (charge.kind === "room") roomTotal += amount;
+    else if (charge.kind === "adjustment") adjustmentTotal += amount;
   }
 
   return {
@@ -38,6 +46,8 @@ export function summarizeFolio(charges: FolioChargeLike[]): FolioSummary {
     balance: total - paid,
     foodTotal,
     serviceTotal,
+    roomTotal,
+    adjustmentTotal,
     chargeCount: charges.length,
   };
 }
