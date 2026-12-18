@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import {
   BedDouble,
@@ -18,23 +18,12 @@ import { formatMoney } from "@/lib/money";
 import {
   REQUEST_STATUS_META,
   isRequestStatus,
+  type HotelRequestRow,
   type RequestStatus,
 } from "@/lib/hotel";
+import { useOrderAlerts } from "@/components/dashboard/order-alerts";
 
-export type RequestRow = {
-  id: string;
-  roomId: string | null;
-  roomLabel: string;
-  stayId: string | null;
-  serviceName: string;
-  isPaid: boolean;
-  amount: number;
-  quantity: number;
-  note: string | null;
-  status: string;
-  createdAt: string;
-  updatedAt: string;
-};
+export type RequestRow = HotelRequestRow;
 
 const COLUMNS: { status: RequestStatus; title: string; hint: string }[] = [
   { status: "pending", title: "Pending", hint: "New requests" },
@@ -51,125 +40,26 @@ function timeAgo(iso: string, now: number) {
   return `${hours} h ago`;
 }
 
-export function HotelRequestsBoard({
-  initialRequests,
-  currency,
-}: {
-  initialRequests: RequestRow[];
-  currency: string;
-}) {
-  const [requests, setRequests] = useState<RequestRow[]>(initialRequests);
+export function HotelRequestsBoard({ currency }: { currency: string }) {
+  const { requests, refreshRequests, soundOn, toggleSound, testSound } =
+    useOrderAlerts();
   const [refreshing, setRefreshing] = useState(false);
-  const [soundOn, setSoundOn] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [now, setNow] = useState(() => Date.now());
-
-  const knownIds = useRef<Set<string>>(
-    new Set(initialRequests.map((request) => request.id)),
-  );
-  const firstLoad = useRef(true);
-  const audioRef = useRef<AudioContext | null>(null);
-  const soundRef = useRef(true);
-
-  useEffect(() => {
-    soundRef.current = soundOn;
-  }, [soundOn]);
-
-  useEffect(() => {
-    const stored = window.localStorage.getItem("tabled:sound");
-    if (stored === "off") setSoundOn(false);
-  }, []);
 
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 30000);
     return () => window.clearInterval(timer);
   }, []);
 
-  const playChime = useCallback(() => {
-    try {
-      const context =
-        audioRef.current ??
-        new (window.AudioContext ||
-          (window as unknown as { webkitAudioContext: typeof AudioContext })
-            .webkitAudioContext)();
-      audioRef.current = context;
-      if (context.state === "suspended") void context.resume();
-      const start = context.currentTime;
-      for (const note of [
-        { at: 0, frequency: 880 },
-        { at: 0.18, frequency: 1174 },
-      ]) {
-        const oscillator = context.createOscillator();
-        const gain = context.createGain();
-        oscillator.type = "triangle";
-        oscillator.frequency.value = note.frequency;
-        const begin = start + note.at;
-        gain.gain.setValueAtTime(0.0001, begin);
-        gain.gain.exponentialRampToValueAtTime(0.6, begin + 0.02);
-        gain.gain.exponentialRampToValueAtTime(0.0001, begin + 0.16);
-        oscillator.connect(gain).connect(context.destination);
-        oscillator.start(begin);
-        oscillator.stop(begin + 0.18);
-      }
-    } catch {
-      // Sound is optional.
-    }
-  }, []);
-
-  const notifyNative = useCallback((title: string, body: string) => {
-    try {
-      (
-        window as unknown as {
-          TabledNative?: { notifyOrder?: (t: string, b: string) => void };
-        }
-      ).TabledNative?.notifyOrder?.(title, body);
-    } catch {
-      // ignore
-    }
-  }, []);
-
-  const refresh = useCallback(async () => {
+  async function refresh() {
     setRefreshing(true);
     try {
-      const response = await fetch("/api/hotel/requests?filter=open", {
-        cache: "no-store",
-      });
-      const data = (await response.json()) as {
-        requests?: RequestRow[];
-        error?: string;
-      };
-      if (!response.ok || !data.requests) return;
-
-      const incoming = data.requests;
-      const fresh = incoming.filter((request) => !knownIds.current.has(request.id));
-      incoming.forEach((request) => knownIds.current.add(request.id));
-
-      if (fresh.length > 0 && !firstLoad.current) {
-        if (soundRef.current) playChime();
-        const first = fresh[0];
-        notifyNative(
-          fresh.length === 1
-            ? `Room ${first.roomLabel} request`
-            : `${fresh.length} room requests`,
-          fresh.length === 1
-            ? `${first.serviceName} · Qty ${first.quantity}`
-            : "New guest requests arrived.",
-        );
-      }
-      firstLoad.current = false;
-      setRequests(incoming);
-    } catch {
-      // Keep last known list on network error.
+      await refreshRequests();
     } finally {
       setRefreshing(false);
     }
-  }, [playChime, notifyNative]);
-
-  useEffect(() => {
-    void refresh();
-    const interval = window.setInterval(() => void refresh(), 7000);
-    return () => window.clearInterval(interval);
-  }, [refresh]);
+  }
 
   async function updateStatus(request: RequestRow, status: RequestStatus) {
     setBusyId(request.id);
@@ -184,13 +74,7 @@ export function HotelRequestsBoard({
         toast.error(data.error ?? "We could not update the request.");
         return;
       }
-      setRequests((current) =>
-        status === "completed" || status === "rejected"
-          ? current.filter((row) => row.id !== request.id)
-          : current.map((row) =>
-              row.id === request.id ? { ...row, status } : row,
-            ),
-      );
+      await refreshRequests();
       toast.success(
         status === "rejected"
           ? "Request rejected."
@@ -203,14 +87,6 @@ export function HotelRequestsBoard({
     } finally {
       setBusyId(null);
     }
-  }
-
-  function toggleSound() {
-    setSoundOn((current) => {
-      const next = !current;
-      window.localStorage.setItem("tabled:sound", next ? "on" : "off");
-      return next;
-    });
   }
 
   return (
@@ -237,6 +113,9 @@ export function HotelRequestsBoard({
               <VolumeX className="size-4" aria-hidden />
             )}
             {soundOn ? "Sound on" : "Sound off"}
+          </Button>
+          <Button variant="outline" size="sm" onClick={testSound}>
+            Test sound
           </Button>
           <Button
             variant="outline"

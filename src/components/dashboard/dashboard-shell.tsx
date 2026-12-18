@@ -27,6 +27,7 @@ import {
   useOrderAlerts,
 } from "@/components/dashboard/order-alerts";
 import { cn } from "@/lib/utils";
+import type { HotelRequestRow } from "@/lib/hotel";
 
 const NAV = [
   { href: "/dashboard", label: "Overview", icon: LayoutDashboard },
@@ -54,9 +55,13 @@ function NavLinks({
   showHotel?: boolean;
 }) {
   const pathname = usePathname();
-  const { orders, alerts } = useOrderAlerts();
+  const { orders, alerts, requests, requestUnread } = useOrderAlerts();
   const pendingCount = orders.filter((order) => order.status === "pending").length;
+  const pendingRequests = requests.filter(
+    (request) => request.status === "pending",
+  ).length;
   const unread = alerts.length;
+  const totalUnread = alerts.length + requestUnread;
   return (
     <nav className="flex flex-col gap-1">
       {NAV.map((item) => {
@@ -65,6 +70,7 @@ function NavLinks({
             ? pathname === "/dashboard"
             : pathname.startsWith(item.href);
         const isOrders = item.href === "/dashboard/orders";
+        const isOverview = item.href === "/dashboard";
         return (
           <Link
             key={item.href}
@@ -79,6 +85,14 @@ function NavLinks({
           >
             <item.icon className="size-4" aria-hidden />
             <span className="flex-1">{item.label}</span>
+            {isOverview && totalUnread > 0 && (
+              <span
+                className="inline-flex size-5 items-center justify-center rounded-full bg-rose-500 text-[11px] font-semibold tabular-nums text-white"
+                aria-label={`${totalUnread} new notifications`}
+              >
+                {totalUnread}
+              </span>
+            )}
             {isOrders && pendingCount > 0 && (
               <span
                 className={cn(
@@ -116,6 +130,20 @@ function NavLinks({
               >
                 <item.icon className="size-4" aria-hidden />
                 <span className="flex-1">{item.label}</span>
+                {item.href === "/dashboard/hotel/requests" &&
+                  pendingRequests > 0 && (
+                    <span
+                      className={cn(
+                        "inline-flex min-w-5 items-center justify-center rounded-full px-1.5 text-[11px] font-semibold tabular-nums",
+                        requestUnread > 0
+                          ? "animate-pulse bg-sky-600 text-white"
+                          : "bg-brand text-brand-foreground",
+                      )}
+                      aria-label={`${pendingRequests} pending room requests`}
+                    >
+                      {pendingRequests}
+                    </span>
+                  )}
               </Link>
             );
           })}
@@ -128,6 +156,7 @@ function NavLinks({
 export function DashboardShell({
   restaurant,
   currency,
+  initialRequests = [],
   children,
 }: {
   restaurant: {
@@ -137,6 +166,7 @@ export function DashboardShell({
     businessType?: string | null;
   };
   currency: string;
+  initialRequests?: HotelRequestRow[];
   children: React.ReactNode;
 }) {
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -144,7 +174,11 @@ export function DashboardShell({
     restaurant.businessType === "hotel" || restaurant.businessType === "both";
 
   return (
-    <OrderAlertsProvider currency={currency}>
+    <OrderAlertsProvider
+      currency={currency}
+      hotelEnabled={showHotel}
+      initialRequests={initialRequests}
+    >
     <div className="min-h-svh bg-muted/20 print:bg-white">
       <aside className="fixed inset-y-0 left-0 hidden w-60 flex-col border-r bg-background lg:flex print:hidden">
         <div className="flex h-16 items-center px-5">

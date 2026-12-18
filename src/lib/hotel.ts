@@ -192,3 +192,19 @@ export function isRoomToken(value: string | null): boolean {
 /** Shown to guests when a room's QR ordering switch is off. */
 export const ROOM_ORDERING_DISABLED_MESSAGE =
   "Room ordering is currently unavailable. Please contact hotel staff.";
+
+/** Shape of a hotel service request as returned by the owner requests API. */
+export type HotelRequestRow = {
+  id: string;
+  roomId: string | null;
+  roomLabel: string;
+  stayId: string | null;
+  serviceName: string;
+  isPaid: boolean;
+  amount: number;
+  quantity: number;
+  note: string | null;
+  status: string;
+  createdAt: string;
+  updatedAt: string;
+};
