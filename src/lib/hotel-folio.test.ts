@@ -92,7 +92,10 @@ describe("folio summary", () => {
     expect(summary.balance).toBe(105000);
     expect(summary.adjustmentTotal).toBe(-15000);
     expect(
-      isFolioSettled([{ kind: "adjustment", amount: -5000, isPaid: false }]),
+      isFolioSettled([
+        { kind: "room", amount: 5000, isPaid: false },
+        { kind: "adjustment", amount: -5000, isPaid: false },
+      ]),
     ).toBe(true);
   });
 
