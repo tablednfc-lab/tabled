@@ -208,6 +208,12 @@ export const orders = pgTable(
     roomId: text("room_id").references(() => hotelRooms.id, {
       onDelete: "set null",
     }),
+    // Guest stay this order belongs to. Room-service orders are scoped to the
+    // stay so a new guest scanning the same room QR never sees a previous
+    // guest's order history.
+    stayId: text("stay_id").references(() => hotelStays.id, {
+      onDelete: "set null",
+    }),
     orderType: text("order_type").notNull().default("dine-in"),
     customerName: text("customer_name"),
     customerPhone: text("customer_phone"),
@@ -228,6 +234,7 @@ export const orders = pgTable(
   (table) => [
     index("orders_restaurantId_idx").on(table.restaurantId),
     index("orders_createdAt_idx").on(table.createdAt),
+    index("orders_stayId_idx").on(table.stayId),
   ],
 );
 
@@ -756,6 +763,10 @@ export const ordersRelations = relations(orders, ({ one, many }) => ({
   room: one(hotelRooms, {
     fields: [orders.roomId],
     references: [hotelRooms.id],
+  }),
+  stay: one(hotelStays, {
+    fields: [orders.stayId],
+    references: [hotelStays.id],
   }),
   items: many(orderItems),
 }));

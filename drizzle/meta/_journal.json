@@ -134,6 +134,13 @@
       "when": 1797620347887,
       "tag": "0018_fine_silk_fever",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1797695570690,
+      "tag": "0019_wealthy_slipstream",
+      "breakpoints": true
     }
   ]
 }

@@ -2603,3 +2603,189 @@ describe("concurrency and transaction integrity", () => {
     expect(openStayFailed).toBe(true);
   });
 });
+
+describe("stay-level isolation on the public room QR", () => {
+  function checkInPayload(roomId: string, guestName: string, guestPhone: string) {
+    const now = Date.now();
+    return {
+      roomId,
+      guestName,
+      guestPhone,
+      guestAddress: "1 Test Lane",
+      idProofType: "Aadhaar",
+      idProofNumber: "1111 2222 3333",
+      checkInAt: new Date(now - 60_000).toISOString(),
+      expectedCheckOutAt: new Date(now + 20 * 60 * 60 * 1000).toISOString(),
+      adults: 1,
+      children: 0,
+      ratePerNight: 100000,
+      advanceAmount: 100000,
+      advancePaymentMethod: "cash",
+    };
+  }
+
+  test("a new guest on the same QR sees only their own requests and orders", async () => {
+    const biz = await createBusiness();
+    login(biz.userId);
+    const room = await addRoom(biz.restaurantId, "101", {
+      status: "available",
+      qrEnabled: false,
+    });
+    const item = await addMenuItem(biz.restaurantId, {
+      name: "Guest A Special",
+      price: 20000,
+    });
+    const service = await addService(biz.restaurantId, { name: "Extra pillow" });
+
+    // Guest A checks in.
+    const checkInA = await staysRoute.POST(
+      req("/api/hotel/stays", "POST", checkInPayload(room.id, "Guest A", "+91 90000 11111")),
+    );
+    expect(checkInA.status).toBe(201);
+    const stayA = (await json(checkInA)).stay.id;
+
+    // Guest A orders and requests through the unmodified QR.
+    const orderA = await publicOrdersRoute.POST(
+      req(`/api/public/hotel/${room.qrToken}/orders`, "POST", {
+        items: [{ menuItemId: item.id, quantity: 1 }],
+        note: "Guest A note",
+      }),
+      params({ token: room.qrToken }),
+    );
+    expect(orderA.status).toBe(200);
+    const requestA = await publicRequestsRoute.POST(
+      req(`/api/public/hotel/${room.qrToken}/requests`, "POST", {
+        serviceId: service.id,
+        note: "Guest A private note",
+      }),
+      params({ token: room.qrToken }),
+    );
+    expect(requestA.status).toBe(201);
+
+    // Guest A sees their own history.
+    const statusA = await json(
+      await publicStatusRoute.GET(
+        req(`/api/public/hotel/${room.qrToken}/status`, "GET"),
+        params({ token: room.qrToken }),
+      ),
+    );
+    expect(statusA.orders.length).toBe(1);
+    expect(statusA.requests.length).toBe(1);
+    expect(statusA.orders[0].items[0].name).toBe("Guest A Special");
+    expect(statusA.requests[0].note).toBe("Guest A private note");
+
+    // Guest A checks out; room goes to cleaning and is released.
+    const settleA = await settleRoute.POST(
+      req(`/api/hotel/stays/${stayA}/settle`, "POST", { paymentMethod: "cash" }),
+      params({ stayId: stayA }),
+    );
+    expect(settleA.status).toBe(200);
+    const checkout = await checkoutRoute.POST(
+      req(`/api/hotel/stays/${stayA}/checkout`, "POST", {}),
+      params({ stayId: stayA }),
+    );
+    expect(checkout.status).toBe(200);
+    const released = await readyRoute.POST(
+      req(`/api/hotel/rooms/${room.id}/ready`, "POST", { confirm: true }),
+      params({ id: room.id }),
+    );
+    expect(released.status).toBe(200);
+
+    // While no guest is checked in, the QR exposes no history at all.
+    const emptyStatus = await json(
+      await publicStatusRoute.GET(
+        req(`/api/public/hotel/${room.qrToken}/status`, "GET"),
+        params({ token: room.qrToken }),
+      ),
+    );
+    expect(emptyStatus.orders).toEqual([]);
+    expect(emptyStatus.requests).toEqual([]);
+
+    // Guest B checks into the same room with the same QR token.
+    login(biz.userId);
+    const checkInB = await staysRoute.POST(
+      req("/api/hotel/stays", "POST", {
+        ...checkInPayload(room.id, "Guest B", "+91 90000 22222"),
+        checkInAt: new Date().toISOString(),
+      }),
+    );
+    expect(checkInB.status).toBe(201);
+    const stayB = (await json(checkInB)).stay.id;
+    expect(stayB === stayA).toBe(false);
+
+    const statusB = await json(
+      await publicStatusRoute.GET(
+        req(`/api/public/hotel/${room.qrToken}/status`, "GET"),
+        params({ token: room.qrToken }),
+      ),
+    );
+    expect(statusB.orders).toEqual([]);
+    expect(statusB.requests).toEqual([]);
+
+    // Guest B's own activity appears, and only that.
+    const requestB = await publicRequestsRoute.POST(
+      req(`/api/public/hotel/${room.qrToken}/requests`, "POST", {
+        serviceId: service.id,
+        note: "Guest B needs a towel",
+      }),
+      params({ token: room.qrToken }),
+    );
+    expect(requestB.status).toBe(201);
+    const statusB2 = await json(
+      await publicStatusRoute.GET(
+        req(`/api/public/hotel/${room.qrToken}/status`, "GET"),
+        params({ token: room.qrToken }),
+      ),
+    );
+    expect(statusB2.requests.length).toBe(1);
+    expect(statusB2.requests[0].note).toBe("Guest B needs a towel");
+    expect(statusB2.orders).toEqual([]);
+    const serialized = JSON.stringify(statusB2);
+    expect(serialized.includes("Guest A private note")).toBe(false);
+    expect(serialized.includes("Guest A Special")).toBe(false);
+
+    // The token never changed across all three stays.
+    const [storedRoom] = await db
+      .select()
+      .from(schema.hotelRooms)
+      .where(eqOp(schema.hotelRooms.id, room.id));
+    expect(storedRoom.qrToken).toBe(room.qrToken);
+
+    // Owner retains Guest A's history in the authenticated dashboard.
+    login(biz.userId);
+    const all = await json(
+      await requestsRoute.GET(req("/api/hotel/requests?filter=all", "GET")),
+    );
+    expect(all.requests.length).toBe(2);
+    const guestARequest = all.requests.find(
+      (row: { note: string | null }) => row.note === "Guest A private note",
+    );
+    expect(guestARequest?.stayId).toBe(stayA);
+
+    const orders = await db.select().from(schema.orders);
+    const guestAOrder = orders.find((order) => order.note === "Guest A note");
+    expect(guestAOrder?.stayId).toBe(stayA);
+  });
+
+  test("room orders are bound to the checking-in stay, not just the room", async () => {
+    const biz = await createBusiness();
+    login(biz.userId);
+    const room = await addRoom(biz.restaurantId, "102", { status: "available" });
+    const item = await addMenuItem(biz.restaurantId, { name: "Coffee", price: 8000 });
+
+    const checkIn = await staysRoute.POST(
+      req("/api/hotel/stays", "POST", checkInPayload(room.id, "Solo", "+91 90000 33333")),
+    );
+    const stayId = (await json(checkIn)).stay.id;
+
+    const order = await publicOrdersRoute.POST(
+      req(`/api/public/hotel/${room.qrToken}/orders`, "POST", {
+        items: [{ menuItemId: item.id, quantity: 1 }],
+      }),
+      params({ token: room.qrToken }),
+    );
+    expect(order.status).toBe(200);
+    const [stored] = await db.select().from(schema.orders);
+    expect(stored.stayId).toBe(stayId);
+  });
+});

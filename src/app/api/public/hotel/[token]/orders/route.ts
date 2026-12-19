@@ -150,6 +150,7 @@ export async function POST(
         .values({
           restaurantId: restaurant.id,
           roomId: room.id,
+          stayId: stay.id,
           tableLabel: `Room ${room.label}`,
           orderType: "room-service",
           note: payload.note || null,

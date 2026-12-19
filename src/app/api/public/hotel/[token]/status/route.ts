@@ -29,6 +29,7 @@ export async function GET(
           eq(orders.restaurantId, restaurant.id),
           eq(orders.roomId, room.id),
           eq(orders.orderType, "room-service"),
+          eq(orders.stayId, stay.id),
         ),
         orderBy: [desc(orders.createdAt)],
         limit: 30,
