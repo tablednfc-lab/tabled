@@ -94,11 +94,17 @@ export function staysOverlap(
   secondEnd: Date | string | number,
 ): boolean {
   const aStart = new Date(firstStart).getTime();
-  const aEnd = new Date(firstEnd).getTime();
+  const aEnd =
+    firstEnd === Number.POSITIVE_INFINITY
+      ? Number.POSITIVE_INFINITY
+      : new Date(firstEnd).getTime();
   const bStart = new Date(secondStart).getTime();
-  const bEnd = new Date(secondEnd).getTime();
-  if (!Number.isFinite(aStart) || !Number.isFinite(aEnd)) return false;
-  if (!Number.isFinite(bStart) || !Number.isFinite(bEnd)) return false;
+  const bEnd =
+    secondEnd === Number.POSITIVE_INFINITY
+      ? Number.POSITIVE_INFINITY
+      : new Date(secondEnd).getTime();
+  if (!Number.isFinite(aStart) || Number.isNaN(aEnd)) return false;
+  if (!Number.isFinite(bStart) || Number.isNaN(bEnd)) return false;
   return aStart < bEnd && bStart < aEnd;
 }
 

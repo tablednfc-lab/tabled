@@ -1930,7 +1930,9 @@ describe("guest check-in, room allotment, extension and checkout", () => {
       expectedCheckOutAt: futureEnd.toISOString(),
     });
     expect(blocked.status).toBe(409);
-    expect((await json(blocked)).error).toContain("booked for the selected dates");
+    expect(
+      (await json(blocked)).error.includes("booked for the selected dates"),
+    ).toBe(true);
 
     const free = await postCheckIn(room.id, {
       expectedCheckOutAt: new Date(now + 8 * 60 * 60 * 1000).toISOString(),
@@ -2074,7 +2076,7 @@ describe("guest check-in, room allotment, extension and checkout", () => {
     expect(adjustment).toHaveLength(1);
     expect(adjustment[0].amount).toBe(-balance);
     expect(adjustment[0].isPaid).toBe(false);
-    expect(adjustment[0].description).toContain("Owner approved");
+    expect(adjustment[0].description.includes("Owner approved")).toBe(true);
 
     // Settling later must not turn the waiver into a payment.
     await settleRoute.POST(
