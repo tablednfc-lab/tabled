@@ -36,6 +36,7 @@ let andOp: typeof import("drizzle-orm")["and"];
 
 let roomsRoute: typeof import("@/app/api/hotel/rooms/route");
 let roomRoute: typeof import("@/app/api/hotel/rooms/[id]/route");
+let readyRoute: typeof import("@/app/api/hotel/rooms/[id]/ready/route");
 let qrRoute: typeof import("@/app/api/hotel/rooms/[id]/qr/route");
 let servicesRoute: typeof import("@/app/api/hotel/services/route");
 let serviceRoute: typeof import("@/app/api/hotel/services/[id]/route");
@@ -292,6 +293,7 @@ beforeAll(async () => {
 
   roomsRoute = await import("@/app/api/hotel/rooms/route");
   roomRoute = await import("@/app/api/hotel/rooms/[id]/route");
+  readyRoute = await import("@/app/api/hotel/rooms/[id]/ready/route");
   qrRoute = await import("@/app/api/hotel/rooms/[id]/qr/route");
   servicesRoute = await import("@/app/api/hotel/services/route");
   serviceRoute = await import("@/app/api/hotel/services/[id]/route");
@@ -2145,6 +2147,217 @@ describe("guest check-in, room allotment, extension and checkout", () => {
     const cross = await postCheckIn(room.id);
     expect(cross.status).toBe(404);
     expect(await db.select().from(schema.hotelStays)).toHaveLength(0);
+  });
+});
+
+describe("housekeeping release: cleaning to available", () => {
+  function checkInPayload(roomId: string) {
+    const now = Date.now();
+    return {
+      roomId,
+      guestName: "Ravi Kumar",
+      guestPhone: "+91 90000 00002",
+      guestAddress: "5 Hill Road, Pune",
+      idProofType: "Passport",
+      idProofNumber: "P1234567",
+      checkInAt: new Date(now - 60_000).toISOString(),
+      expectedCheckOutAt: new Date(now + 20 * 60 * 60 * 1000).toISOString(),
+      adults: 1,
+      children: 0,
+      ratePerNight: 90000,
+      advanceAmount: 90000,
+      advancePaymentMethod: "cash",
+    };
+  }
+
+  async function checkedOutRoom(label: string) {
+    const biz = await createBusiness();
+    login(biz.userId);
+    const room = await addRoom(biz.restaurantId, label, {
+      status: "available",
+      qrEnabled: false,
+    });
+    const res = await staysRoute.POST(
+      req("/api/hotel/stays", "POST", checkInPayload(room.id)),
+    );
+    const stayId = (await json(res)).stay.id;
+    const checkout = await checkoutRoute.POST(
+      req(`/api/hotel/stays/${stayId}/checkout`, "POST"),
+      params({ stayId }),
+    );
+    expect(checkout.status).toBe(200);
+    return { biz, room, stayId };
+  }
+
+  test("checkout sends the room to cleaning, then staff confirm cleaning to release it", async () => {
+    const { room } = await checkedOutRoom("201");
+    let [stored] = await db
+      .select()
+      .from(schema.hotelRooms)
+      .where(eqOp(schema.hotelRooms.id, room.id));
+    expect(stored.status).toBe("cleaning");
+
+    const res = await readyRoute.POST(
+      req(`/api/hotel/rooms/${room.id}/ready`, "POST", { confirm: true }),
+      params({ id: room.id }),
+    );
+    expect(res.status).toBe(200);
+    [stored] = await db
+      .select()
+      .from(schema.hotelRooms)
+      .where(eqOp(schema.hotelRooms.id, room.id));
+    expect(stored.status).toBe("available");
+    // QR token must not change when releasing a room.
+    expect(stored.qrToken).toBe(room.qrToken);
+  });
+
+  test("cleaning cannot be released without explicit confirmation", async () => {
+    const { room } = await checkedOutRoom("202");
+    for (const body of [{}, { confirm: false }, { confirm: "yes" }]) {
+      const res = await readyRoute.POST(
+        req(`/api/hotel/rooms/${room.id}/ready`, "POST", body),
+        params({ id: room.id }),
+      );
+      expect(res.status).toBe(400);
+    }
+    const [stored] = await db
+      .select()
+      .from(schema.hotelRooms)
+      .where(eqOp(schema.hotelRooms.id, room.id));
+    expect(stored.status).toBe("cleaning");
+  });
+
+  test("only cleaning rooms can be released and only within the owner's hotel", async () => {
+    const biz = await createBusiness();
+    login(biz.userId);
+    const available = await addRoom(biz.restaurantId, "203");
+    const already = await readyRoute.POST(
+      req(`/api/hotel/rooms/${available.id}/ready`, "POST", { confirm: true }),
+      params({ id: available.id }),
+    );
+    expect(already.status).toBe(409);
+
+    const { biz: roomBiz, room } = await checkedOutRoom("204");
+    const other = await createBusiness({ name: "Other" });
+    login(other.userId);
+    const cross = await readyRoute.POST(
+      req(`/api/hotel/rooms/${room.id}/ready`, "POST", { confirm: true }),
+      params({ id: room.id }),
+    );
+    expect(cross.status).toBe(404);
+    const [stored] = await db
+      .select()
+      .from(schema.hotelRooms)
+      .where(eqOp(schema.hotelRooms.id, room.id));
+    expect(stored.status).toBe("cleaning");
+
+    login(roomBiz.userId);
+    activeUser = null;
+    const anonymous = await readyRoute.POST(
+      req(`/api/hotel/rooms/${room.id}/ready`, "POST", { confirm: true }),
+      params({ id: room.id }),
+    );
+    expect(anonymous.status).toBe(401);
+
+    login(roomBiz.userId);
+    const success = await readyRoute.POST(
+      req(`/api/hotel/rooms/${room.id}/ready`, "POST", { confirm: true }),
+      params({ id: room.id }),
+    );
+    expect(success.status).toBe(200);
+  });
+
+  test("room PATCH cannot short-circuit housekeeping or force occupied", async () => {
+    const { room } = await checkedOutRoom("205");
+    const bypass = await roomRoute.PATCH(
+      req(`/api/hotel/rooms/${room.id}`, "PATCH", { status: "available" }),
+      params({ id: room.id }),
+    );
+    expect(bypass.status).toBe(409);
+    let [stored] = await db
+      .select()
+      .from(schema.hotelRooms)
+      .where(eqOp(schema.hotelRooms.id, room.id));
+    expect(stored.status).toBe("cleaning");
+
+    const forceOccupied = await roomRoute.PATCH(
+      req(`/api/hotel/rooms/${room.id}`, "PATCH", { status: "occupied" }),
+      params({ id: room.id }),
+    );
+    expect(forceOccupied.status).toBe(409);
+
+    const maintenance = await roomRoute.PATCH(
+      req(`/api/hotel/rooms/${room.id}`, "PATCH", { status: "maintenance" }),
+      params({ id: room.id }),
+    );
+    expect(maintenance.status).toBe(200);
+    [stored] = await db
+      .select()
+      .from(schema.hotelRooms)
+      .where(eqOp(schema.hotelRooms.id, room.id));
+    expect(stored.status).toBe("maintenance");
+  });
+
+  test("occupancy cannot change by editing while a guest is checked in", async () => {
+    const biz = await createBusiness();
+    login(biz.userId);
+    const room = await addRoom(biz.restaurantId, "206", { status: "available" });
+    const res = await staysRoute.POST(
+      req("/api/hotel/stays", "POST", checkInPayload(room.id)),
+    );
+    expect(res.status).toBe(201);
+    const blocked = await roomRoute.PATCH(
+      req(`/api/hotel/rooms/${room.id}`, "PATCH", { status: "available" }),
+      params({ id: room.id }),
+    );
+    expect(blocked.status).toBe(409);
+  });
+
+  test("full workflow: check-in, checkout, clean, then next guest checks in", async () => {
+    const { biz, room } = await checkedOutRoom("207");
+
+    // Room is cleaning, so it cannot be allotted yet.
+    const tooEarly = await staysRoute.POST(
+      req("/api/hotel/stays", "POST", checkInPayload(room.id)),
+    );
+    expect(tooEarly.status).toBe(409);
+
+    const released = await readyRoute.POST(
+      req(`/api/hotel/rooms/${room.id}/ready`, "POST", { confirm: true }),
+      params({ id: room.id }),
+    );
+    expect(released.status).toBe(200);
+
+    const next = await staysRoute.POST(
+      req("/api/hotel/stays", "POST", {
+        ...checkInPayload(room.id),
+        checkInAt: new Date().toISOString(),
+        expectedCheckOutAt: new Date(
+          Date.now() + 20 * 60 * 60 * 1000,
+        ).toISOString(),
+        guestName: "Next Guest",
+        guestPhone: "+91 90000 00003",
+      }),
+    );
+    expect(next.status).toBe(201);
+    const [stored] = await db
+      .select()
+      .from(schema.hotelRooms)
+      .where(eqOp(schema.hotelRooms.id, room.id));
+    expect(stored.status).toBe("occupied");
+    expect(stored.qrEnabled).toBe(true);
+    expect(stored.qrToken).toBe(room.qrToken);
+
+    // Previous guest history is preserved.
+    const stays = await db
+      .select()
+      .from(schema.hotelStays)
+      .where(eqOp(schema.hotelStays.restaurantId, biz.restaurantId));
+    expect(stays.length).toBe(2);
+    const previous = stays.find((stay) => stay.status === "closed");
+    expect(previous?.guestName).toBe("Ravi Kumar");
+    const charges = await db.select().from(schema.hotelFolioCharges);
+    expect(charges.length).toBeGreaterThanOrEqual(2);
   });
 });
 

@@ -34,6 +34,16 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { formatMoney, parseMoneyToMinor } from "@/lib/money";
 import {
   FOLIO_PAYMENT_METHODS,
@@ -157,6 +167,7 @@ export function HotelCheckIn({
   const [waiverReason, setWaiverReason] = useState("");
   const [checkingOut, setCheckingOut] = useState(false);
   const [busyRoom, setBusyRoom] = useState<string | null>(null);
+  const [readyRoom, setReadyRoom] = useState<CheckInRoom | null>(null);
 
   useEffect(() => {
     setForm((current) =>
@@ -368,17 +379,18 @@ export function HotelCheckIn({
   async function markAvailable(room: CheckInRoom) {
     setBusyRoom(room.id);
     try {
-      const response = await fetch(`/api/hotel/rooms/${room.id}`, {
-        method: "PATCH",
+      const response = await fetch(`/api/hotel/rooms/${room.id}/ready`, {
+        method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ status: "available" }),
+        body: JSON.stringify({ confirm: true }),
       });
       const data = (await response.json()) as { error?: string };
       if (!response.ok) {
         toast.error(data.error ?? "We could not update the room.");
         return;
       }
-      toast.success(`Room ${room.label} is available.`);
+      toast.success(`Room ${room.label} is clean and available.`);
+      setReadyRoom(null);
       router.refresh();
     } catch {
       toast.error("We could not reach the server. Try again.");
@@ -452,13 +464,13 @@ export function HotelCheckIn({
                 <Button
                   size="sm"
                   variant="outline"
-                  onClick={() => markAvailable(room)}
+                  onClick={() => setReadyRoom(room)}
                   disabled={busyRoom === room.id}
                 >
                   {busyRoom === room.id ? (
                     <Loader2 className="size-3.5 animate-spin" aria-hidden />
                   ) : null}
-                  Mark available
+                  Mark as clean
                 </Button>
               </div>
             ))}
@@ -1053,6 +1065,42 @@ export function HotelCheckIn({
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      <AlertDialog
+        open={Boolean(readyRoom)}
+        onOpenChange={(next) => !next && setReadyRoom(null)}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              Release room {readyRoom?.label}?
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              Has this room been cleaned and is it ready for the next guest? It
+              will appear in the room selection list. The existing QR code stays
+              the same.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={busyRoom !== null}>
+              Not yet
+            </AlertDialogCancel>
+            <AlertDialogAction
+              onClick={(event) => {
+                event.preventDefault();
+                if (readyRoom) markAvailable(readyRoom);
+              }}
+              disabled={busyRoom !== null}
+              className="bg-brand text-brand-foreground hover:bg-brand/90"
+            >
+              {busyRoom !== null && (
+                <Loader2 className="size-4 animate-spin" aria-hidden />
+              )}
+              {busyRoom !== null ? "Releasing…" : "Yes, make available"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

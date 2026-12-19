@@ -39,6 +39,33 @@ export async function PATCH(
     return apiError("Nothing to update.");
   }
 
+  if (parsed.data.status !== undefined) {
+    const current = await db.query.hotelRooms.findFirst({
+      where: and(eq(hotelRooms.id, id), eq(hotelRooms.restaurantId, restaurant.id)),
+    });
+    if (!current) return apiError("Room not found.", 404);
+    if (parsed.data.status !== current.status) {
+      if (parsed.data.status === "occupied") {
+        return apiError(
+          "Rooms become occupied when a guest checks in. Use Guest Check-in.",
+          409,
+        );
+      }
+      if (current.status === "occupied") {
+        return apiError(
+          "Check the guest out before changing this room's status.",
+          409,
+        );
+      }
+      if (current.status === "cleaning" && parsed.data.status === "available") {
+        return apiError(
+          "Use Mark as clean to confirm housekeeping before releasing this room.",
+          409,
+        );
+      }
+    }
+  }
+
   try {
     if (parsed.data.label !== undefined) {
       const taken = await db.query.hotelRooms.findFirst({

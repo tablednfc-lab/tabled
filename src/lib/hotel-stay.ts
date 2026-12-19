@@ -73,11 +73,12 @@ export type StayWindowLike = {
 };
 
 /**
- * End of the interval a stay occupies: expected checkout while still in-house,
- * actual checkout once closed, otherwise open-ended (never free).
+ * End of the interval a stay occupies: the actual checkout once closed,
+ * otherwise the expected checkout while still in-house, or open-ended (never
+ * free) when no checkout was ever recorded.
  */
 export function stayWindowEnd(stay: StayWindowLike): number {
-  const source = stay.expectedCheckOutAt ?? stay.closedAt;
+  const source = stay.closedAt ?? stay.expectedCheckOutAt;
   const end = source ? new Date(source).getTime() : Number.POSITIVE_INFINITY;
   return Number.isFinite(end) ? end : Number.POSITIVE_INFINITY;
 }

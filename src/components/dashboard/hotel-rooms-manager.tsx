@@ -10,8 +10,8 @@ import {
   Pencil,
   Plus,
   Printer,
-  QrCode,
   RefreshCw,
+  Sparkles,
   Trash2,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -74,6 +74,8 @@ export function HotelRoomsManager({ rooms }: { rooms: HotelRoomRow[] }) {
   const [working, setWorking] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [togglingQrId, setTogglingQrId] = useState<string | null>(null);
+  const [readyTarget, setReadyTarget] = useState<HotelRoomRow | null>(null);
+  const [releasing, setReleasing] = useState(false);
 
   async function addRoom(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -189,6 +191,32 @@ export function HotelRoomsManager({ rooms }: { rooms: HotelRoomRow[] }) {
       toast.error("We could not reach the server. Try again.");
     } finally {
       setWorking(false);
+    }
+  }
+
+  async function markReady() {
+    if (!readyTarget) return;
+    setReleasing(true);
+    try {
+      const response = await fetch(`/api/hotel/rooms/${readyTarget.id}/ready`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ confirm: true }),
+      });
+      const data = (await response.json()) as { error?: string };
+      if (!response.ok) {
+        toast.error(data.error ?? "We could not release the room.");
+        return;
+      }
+      toast.success(
+        `Room ${readyTarget.label} is clean and available for the next guest.`,
+      );
+      setReadyTarget(null);
+      router.refresh();
+    } catch {
+      toast.error("We could not reach the server. Try again.");
+    } finally {
+      setReleasing(false);
     }
   }
 
@@ -310,6 +338,26 @@ export function HotelRoomsManager({ rooms }: { rooms: HotelRoomRow[] }) {
                     </p>
                   </div>
                 </div>
+
+                {room.status === "cleaning" && (
+                  <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-2.5">
+                    <p className="text-sm font-medium text-amber-950">
+                      Waiting for housekeeping
+                    </p>
+                    <p className="mt-0.5 text-xs text-amber-900/80">
+                      Confirm the room is clean before it can be allotted to the
+                      next guest.
+                    </p>
+                    <Button
+                      size="sm"
+                      className="mt-2 w-full bg-brand text-brand-foreground hover:bg-brand/90"
+                      onClick={() => setReadyTarget(room)}
+                    >
+                      <Sparkles className="size-3.5" aria-hidden />
+                      Mark as clean / Make available
+                    </Button>
+                  </div>
+                )}
 
                 <div className="mt-3 rounded-lg border p-2.5">
                   <div className="flex items-center justify-between gap-3">
@@ -435,6 +483,38 @@ export function HotelRoomsManager({ rooms }: { rooms: HotelRoomRow[] }) {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      <AlertDialog
+        open={Boolean(readyTarget)}
+        onOpenChange={(open) => !open && setReadyTarget(null)}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              Release room {readyTarget?.label}?
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              Has this room been cleaned and is it ready for the next guest? It
+              will appear in the Guest Check-in room list. The existing QR code
+              stays the same.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={releasing}>Not yet</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={(event) => {
+                event.preventDefault();
+                markReady();
+              }}
+              disabled={releasing}
+              className="bg-brand text-brand-foreground hover:bg-brand/90"
+            >
+              {releasing && <Loader2 className="size-4 animate-spin" aria-hidden />}
+              {releasing ? "Releasing…" : "Yes, make available"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }
@@ -551,13 +631,22 @@ function EditRoomDialog({
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                {ROOM_STATUSES.map((value) => (
+                {ROOM_STATUSES.filter(
+                  (value) =>
+                    value !== "occupied" &&
+                    !(room?.status === "cleaning" && value === "available"),
+                ).map((value) => (
                   <SelectItem key={value} value={value}>
                     {ROOM_STATUS_META[value].label}
                   </SelectItem>
                 ))}
               </SelectContent>
             </Select>
+            <p className="text-xs text-muted-foreground">
+              {room?.status === "cleaning"
+                ? "Cleaning rooms are released with Mark as clean, not from here."
+                : "A room becomes occupied automatically when a guest checks in."}
+            </p>
           </div>
           {error && <p className="text-sm text-destructive">{error}</p>}
         </div>

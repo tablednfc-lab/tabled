@@ -117,6 +117,20 @@ describe("room availability windows", () => {
     ).toBe(false);
   });
 
+  test("a room released early is free from the actual checkout", () => {
+    const left = stay(
+      "2026-12-10T10:00:00.000Z",
+      "2026-12-18T10:00:00.000Z",
+      "2026-12-12T09:00:00.000Z",
+    );
+    expect(
+      isRoomFreeForWindow([left], "2026-12-12T10:00:00.000Z", "2026-12-14T11:00:00.000Z"),
+    ).toBe(true);
+    expect(
+      isRoomFreeForWindow([left], "2026-12-11T10:00:00.000Z", "2026-12-13T11:00:00.000Z"),
+    ).toBe(false);
+  });
+
   test("an open stay blocks any overlapping window", () => {
     const current = stay("2026-12-18T10:00:00.000Z", "2026-12-20T11:00:00.000Z");
     expect(
