@@ -36,7 +36,7 @@ export async function PATCH(
 
   try {
     const [existing] = await db
-      .select({ orderType: orders.orderType })
+      .select({ orderType: orders.orderType, paidAt: orders.paidAt })
       .from(orders)
       .where(and(eq(orders.id, id), eq(orders.restaurantId, restaurant.id)))
       .limit(1);
@@ -55,7 +55,12 @@ export async function PATCH(
       .set({
         status,
         ...(status === "completed" && !isRoomService
-          ? { paymentMethod: paymentMethod ?? null, paidAt: new Date() }
+          ? {
+              paymentMethod: paymentMethod ?? null,
+              // Keep the original payment time when a bill is updated again;
+              // reprints must show when payment was first recorded.
+              paidAt: existing.paidAt ?? new Date(),
+            }
           : {}),
       })
       .where(

@@ -1,4 +1,5 @@
 import type { BillSnapshot, KotSnapshot, PrintSnapshot } from "./kot-types";
+import { formatBillDateTime } from "./bill-datetime";
 
 /**
  * Minimal ESC/POS command builder for Bluetooth Classic thermal printers.
@@ -154,14 +155,7 @@ function ticketTitle(snapshot: KotSnapshot) {
 }
 
 function dateLabel(iso: string) {
-  const when = new Date(iso);
-  if (Number.isNaN(when.getTime())) return "";
-  return when.toLocaleString("en-IN", {
-    day: "2-digit",
-    month: "short",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
+  return formatBillDateTime(iso);
 }
 
 export function buildEscPos(snapshot: PrintSnapshot): Uint8Array {
@@ -237,7 +231,7 @@ export function escPosBase64(snapshot: PrintSnapshot): string {
 }
 
 function money(minorUnits: number) {
-  return `Rs.${(minorUnits / 100).toFixed(2)}`;
+  return `Rs. ${(minorUnits / 100).toFixed(2)}`;
 }
 
 /** Final customer bill: itemised lines, subtotal, tax and total. */
@@ -282,8 +276,11 @@ function buildBillEscPos(bill: BillSnapshot): Uint8Array {
   if (bill.taxPercent > 0) {
     b.row(`Tax (${bill.taxPercent}%)`, money(bill.tax), width);
   }
-  b.bold(true).doubleSize(true).row("TOTAL", money(bill.total), Math.max(16, width - 8));
-  b.doubleSize(false).bold(false);
+  // Keep TOTAL on one line within the printable width: normal font (never
+  // double-size, which halves the usable columns and forces the amount to
+  // wrap on 58mm paper), label left, complete amount right-aligned.
+  b.bold(true).row("TOTAL", money(bill.total), width);
+  b.bold(false);
   b.dashed(width);
   b.row("Payment", bill.paymentLabel ?? "Not marked paid", width);
   if (bill.paidAt) b.line(`Paid ${dateLabel(bill.paidAt)}`);

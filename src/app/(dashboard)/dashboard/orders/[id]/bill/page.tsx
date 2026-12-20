@@ -10,17 +10,10 @@ import { isPaymentMethod, PAYMENT_META } from "@/lib/payment";
 import { BillPrintButton } from "@/components/dashboard/bill-print-button";
 import { OrderStatusBadge } from "@/components/order-status-badge";
 import { Button } from "@/components/ui/button";
+import { formatBillDateTime } from "@/lib/bill-datetime";
 import { cn } from "@/lib/utils";
 
 export const metadata: Metadata = { title: "Bill" };
-
-const dateFormatter = new Intl.DateTimeFormat("en-IN", {
-  day: "numeric",
-  month: "short",
-  year: "numeric",
-  hour: "numeric",
-  minute: "2-digit",
-});
 
 export default async function OrderBillPage({
   params,
@@ -101,7 +94,7 @@ export default async function OrderBillPage({
           </span>
           <span className="text-muted-foreground">Date</span>
           <span className="text-right">
-            {dateFormatter.format(order.createdAt)}
+            {formatBillDateTime(order.createdAt)}
           </span>
           {order.customerName && (
             <>
@@ -187,7 +180,7 @@ export default async function OrderBillPage({
         </div>
         {order.paidAt && (
           <p className="mt-1.5 text-right text-xs text-muted-foreground">
-            Paid {dateFormatter.format(order.paidAt)}
+            Paid {formatBillDateTime(order.paidAt)}
           </p>
         )}
 

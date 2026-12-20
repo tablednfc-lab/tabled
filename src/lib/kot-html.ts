@@ -1,4 +1,5 @@
 import type { KotSnapshot } from "./kot-types";
+import { formatBillDateTime } from "./bill-datetime";
 
 function esc(value: string | null | undefined) {
   if (!value) return "";
@@ -23,15 +24,7 @@ function title(snapshot: KotSnapshot) {
  */
 export function renderKotHtml(snapshot: KotSnapshot) {
   const width = snapshot.paperWidth === "58" ? "58mm" : "80mm";
-  const when = new Date(snapshot.createdAt);
-  const dateLabel = Number.isNaN(when.getTime())
-    ? ""
-    : when.toLocaleString("en-IN", {
-        day: "2-digit",
-        month: "short",
-        hour: "2-digit",
-        minute: "2-digit",
-      });
+  const dateLabel = formatBillDateTime(snapshot.createdAt);
 
   const items = snapshot.items
     .map(
